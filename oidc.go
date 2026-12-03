@@ -1,0 +1,464 @@
+package main
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Scopes understood by Keystone. "cohorts" adds the cohorts and super_admin claims.
+var supportedScopes = []string{"openid", "profile", "email", "cohorts", "offline_access"}
+
+func normalizeScope(raw string) string {
+	var out []string
+	for _, sc := range strings.Fields(raw) {
+		if slices.Contains(supportedScopes, sc) && !slices.Contains(out, sc) {
+			out = append(out, sc)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func hasScope(scope, want string) bool { return slices.Contains(strings.Fields(scope), want) }
+
+// validRedirectURI requires https, except for loopback development URIs.
+func validRedirectURI(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || !u.IsAbs() || u.Host == "" || u.Fragment != "" || u.User != nil {
+		return invalid("redirect URI %q must be an absolute URL without a fragment", raw)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		switch u.Hostname() {
+		case "localhost", "127.0.0.1", "::1":
+			return nil
+		}
+		return invalid("redirect URI %q: http is only allowed for localhost", raw)
+	}
+	return invalid("redirect URI %q must use https", raw)
+}
+
+// validPKCEValue checks RFC 7636 verifier/challenge syntax.
+func validPKCEValue(v string) bool {
+	if len(v) < 43 || len(v) > 128 {
+		return false
+	}
+	for _, c := range v {
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~", c)) {
+			return false
+		}
+	}
+	return true
+}
+
+func s256(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("write json: %v", err)
+	}
+}
+
+func oauthError(w http.ResponseWriter, status int, code, desc string) {
+	writeJSON(w, status, map[string]string{"error": code, "error_description": desc})
+}
+
+func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issuer":                                s.issuer,
+		"authorization_endpoint":                s.issuer + "/authorize",
+		"token_endpoint":                        s.issuer + "/token",
+		"userinfo_endpoint":                     s.issuer + "/userinfo",
+		"introspection_endpoint":                s.issuer + "/introspect",
+		"jwks_uri":                              s.issuer + "/jwks.json",
+		"response_types_supported":              []string{"code"},
+		"response_modes_supported":              []string{"query"},
+		"grant_types_supported":                 []string{"authorization_code", "refresh_token", "client_credentials"},
+		"subject_types_supported":               []string{"public"},
+		"id_token_signing_alg_values_supported": []string{"RS256"},
+		"scopes_supported":                      supportedScopes,
+		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
+		"code_challenge_methods_supported":      []string{"S256"},
+		"claims_supported": []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "azp",
+			"name", "preferred_username", "email", "cohorts", "super_admin"},
+	})
+}
+
+func (s *Server) handleJWKS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"keys": []any{jwk(&s.key.PublicKey, s.kid)}})
+}
+
+// handleAuthorize implements the authorization code flow (RFC 6749 §4.1,
+// OIDC Core §3.1.2) with PKCE (RFC 7636). Keystone serves first-party
+// CodeHavn apps, so no consent screen is shown.
+func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Malformed authorization request.")
+		return
+	}
+	q := r.Form
+	client, err := s.store.ClientByID(q.Get("client_id"))
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Unknown client_id.")
+		return
+	}
+	// Redirect only to the exact registered value, never to raw input.
+	idx := slices.Index(client.RedirectURIs, q.Get("redirect_uri"))
+	if idx < 0 {
+		s.renderError(w, r, http.StatusBadRequest, "redirect_uri is not registered for this client.")
+		return
+	}
+	redirectURI := client.RedirectURIs[idx]
+	state := q.Get("state")
+	reply := func(params url.Values) {
+		u, _ := url.Parse(redirectURI)
+		rq := u.Query()
+		for k, v := range params {
+			rq[k] = v
+		}
+		if state != "" {
+			rq.Set("state", state)
+		}
+		u.RawQuery = rq.Encode()
+		http.Redirect(w, r, u.String(), http.StatusFound)
+	}
+	fail := func(code, desc string) {
+		reply(url.Values{"error": {code}, "error_description": {desc}})
+	}
+
+	if q.Get("response_type") != "code" {
+		fail("unsupported_response_type", "only response_type=code is supported")
+		return
+	}
+	if q.Get("request") != "" || q.Get("request_uri") != "" {
+		fail("request_not_supported", "request objects are not supported")
+		return
+	}
+	challenge := q.Get("code_challenge")
+	if challenge != "" {
+		if q.Get("code_challenge_method") != "S256" {
+			fail("invalid_request", "code_challenge_method must be S256")
+			return
+		}
+		if !validPKCEValue(challenge) {
+			fail("invalid_request", "malformed code_challenge")
+			return
+		}
+	} else if !client.Confidential() {
+		fail("invalid_request", "public clients must use PKCE (S256)")
+		return
+	}
+	nonce := q.Get("nonce")
+	if len(nonce) > 512 {
+		fail("invalid_request", "nonce is too long")
+		return
+	}
+	scope := normalizeScope(q.Get("scope"))
+
+	u, sess, ok := s.currentSession(r)
+	if !ok {
+		if hasScope(q.Get("prompt"), "none") {
+			fail("login_required", "the user is not logged in")
+			return
+		}
+		next := "/authorize?" + q.Encode()
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
+		return
+	}
+	now := time.Now()
+	code, err := s.store.CreateAuthCode(AuthCode{
+		ClientID: client.ID, UserID: u.ID, RedirectURI: redirectURI, Scope: scope, Nonce: nonce,
+		CodeChallenge: challenge, AuthTime: sess.AuthTime, ExpiresAt: now.Add(authCodeTTL).Unix(),
+	})
+	if err != nil {
+		log.Printf("create auth code: %v", err)
+		fail("server_error", "could not issue authorization code")
+		return
+	}
+	reply(url.Values{"code": {code}})
+}
+
+// authenticateClient supports client_secret_basic, client_secret_post and
+// public clients ("none"). It writes an error response when it returns false.
+func (s *Server) authenticateClient(w http.ResponseWriter, r *http.Request) (Client, bool) {
+	id, secret, basic := r.BasicAuth()
+	if basic {
+		var err1, err2 error
+		id, err1 = url.QueryUnescape(id)
+		secret, err2 = url.QueryUnescape(secret)
+		if err1 != nil || err2 != nil || r.PostForm.Get("client_secret") != "" ||
+			(r.PostForm.Get("client_id") != "" && r.PostForm.Get("client_id") != id) {
+			oauthError(w, http.StatusBadRequest, "invalid_request", "conflicting client authentication")
+			return Client{}, false
+		}
+	} else {
+		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+	}
+	client, err := s.store.ClientByID(id)
+	ok := err == nil
+	if ok && client.Confidential() {
+		ok = subtle.ConstantTimeCompare([]byte(hashToken(secret)), []byte(client.SecretHash)) == 1
+	} else if ok && secret != "" {
+		ok = false
+	}
+	if !ok {
+		if basic {
+			w.Header().Set("WWW-Authenticate", `Basic realm="keystone"`)
+		}
+		oauthError(w, http.StatusUnauthorized, "invalid_client", "client authentication failed")
+		return Client{}, false
+	}
+	return client, true
+}
+
+func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_request", "malformed request body")
+		return
+	}
+	client, ok := s.authenticateClient(w, r)
+	if !ok {
+		return
+	}
+	f := r.PostForm
+	switch f.Get("grant_type") {
+	case "authorization_code":
+		ac, err := s.store.ConsumeAuthCode(f.Get("code"))
+		if err != nil || ac.ClientID != client.ID || ac.RedirectURI != f.Get("redirect_uri") {
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "invalid, expired or already used authorization code")
+			return
+		}
+		verifier := f.Get("code_verifier")
+		if ac.CodeChallenge != "" {
+			if !validPKCEValue(verifier) || subtle.ConstantTimeCompare([]byte(s256(verifier)), []byte(ac.CodeChallenge)) != 1 {
+				oauthError(w, http.StatusBadRequest, "invalid_grant", "PKCE verification failed")
+				return
+			}
+		} else if verifier != "" {
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "code_verifier sent but no code_challenge was used")
+			return
+		}
+		user, err := s.store.UserByID(ac.UserID)
+		if err != nil {
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "user no longer exists")
+			return
+		}
+		s.issueUserTokens(w, client, user, ac.Scope, ac.Nonce, ac.AuthTime)
+	case "refresh_token":
+		t, err := s.store.ConsumeRefreshToken(f.Get("refresh_token"), client.ID)
+		if err != nil {
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "invalid or expired refresh token")
+			return
+		}
+		user, err := s.store.UserByID(t.UserID)
+		if err != nil {
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "user no longer exists")
+			return
+		}
+		s.issueUserTokens(w, client, user, t.Scope, "", t.AuthTime)
+	case "client_credentials":
+		if !client.Confidential() {
+			oauthError(w, http.StatusBadRequest, "unauthorized_client", "public clients cannot use client_credentials")
+			return
+		}
+		now := time.Now()
+		access, err := s.store.IssueToken(Token{Kind: "access", ClientID: client.ID, IssuedAt: now.Unix(), ExpiresAt: now.Add(accessTokenTTL).Unix()})
+		if err != nil {
+			log.Printf("issue token: %v", err)
+			oauthError(w, http.StatusInternalServerError, "server_error", "could not issue token")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"access_token": access, "token_type": "Bearer", "expires_in": int(accessTokenTTL.Seconds()),
+		})
+	default:
+		oauthError(w, http.StatusBadRequest, "unsupported_grant_type", "unsupported grant_type")
+	}
+}
+
+func (s *Server) issueUserTokens(w http.ResponseWriter, client Client, user User, scope, nonce string, authTime int64) {
+	now := time.Now()
+	resp := map[string]any{"token_type": "Bearer", "expires_in": int(accessTokenTTL.Seconds()), "scope": scope}
+	access, err := s.store.IssueToken(Token{Kind: "access", ClientID: client.ID, UserID: user.ID, Scope: scope,
+		AuthTime: authTime, IssuedAt: now.Unix(), ExpiresAt: now.Add(accessTokenTTL).Unix()})
+	if err == nil && hasScope(scope, "offline_access") {
+		var refresh string
+		refresh, err = s.store.IssueToken(Token{Kind: "refresh", ClientID: client.ID, UserID: user.ID, Scope: scope,
+			AuthTime: authTime, IssuedAt: now.Unix(), ExpiresAt: now.Add(refreshTokenTTL).Unix()})
+		resp["refresh_token"] = refresh
+	}
+	if err == nil && hasScope(scope, "openid") {
+		var claims map[string]any
+		claims, err = s.userClaims(user, scope)
+		if err == nil {
+			claims["iss"] = s.issuer
+			claims["aud"] = client.ID
+			claims["azp"] = client.ID
+			claims["iat"] = now.Unix()
+			claims["exp"] = now.Add(idTokenTTL).Unix()
+			claims["auth_time"] = authTime
+			if nonce != "" {
+				claims["nonce"] = nonce
+			}
+			resp["id_token"], err = signJWT(s.key, s.kid, claims)
+		}
+	}
+	if err != nil {
+		log.Printf("issue tokens: %v", err)
+		oauthError(w, http.StatusInternalServerError, "server_error", "could not issue tokens")
+		return
+	}
+	resp["access_token"] = access
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// CohortClaim describes one cohort membership in ID tokens and userinfo.
+type CohortClaim struct {
+	Org    string `json:"org"`
+	Cohort string `json:"cohort"`
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+}
+
+// userClaims returns the standard and Keystone claims released for scope.
+func (s *Server) userClaims(u User, scope string) (map[string]any, error) {
+	c := map[string]any{"sub": strconv.FormatInt(u.ID, 10)}
+	if hasScope(scope, "profile") {
+		c["name"] = u.Name
+		c["preferred_username"] = u.Email
+	}
+	if hasScope(scope, "email") {
+		c["email"] = u.Email
+	}
+	if hasScope(scope, "cohorts") {
+		ms, err := s.store.Memberships(u.ID)
+		if err != nil {
+			return nil, err
+		}
+		cohorts := []CohortClaim{}
+		for _, m := range ms {
+			cohorts = append(cohorts, CohortClaim{Org: m.OrgSlug, Cohort: m.Slug, Name: m.Name, Role: m.Role})
+		}
+		c["cohorts"] = cohorts
+		c["super_admin"] = u.SuperAdmin
+	}
+	return c, nil
+}
+
+// bearerChallenge builds an RFC 6750 WWW-Authenticate value.
+func bearerChallenge(params string) string { return "Bearer" + " " + params }
+
+func bearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+func (s *Server) handleUserinfo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	unauthorized := func(code, desc string, status int) {
+		w.Header().Set("WWW-Authenticate", bearerChallenge(`error="`+code+`", error_description="`+desc+`"`))
+		oauthError(w, status, code, desc)
+	}
+	raw := bearerToken(r)
+	if raw == "" {
+		w.Header().Set("WWW-Authenticate", bearerChallenge(`realm="keystone"`))
+		oauthError(w, http.StatusUnauthorized, "invalid_request", "missing bearer token")
+		return
+	}
+	t, err := s.store.LookupToken(raw, "access")
+	if err != nil {
+		unauthorized("invalid_token", "the access token is invalid or expired", http.StatusUnauthorized)
+		return
+	}
+	if t.UserID == 0 || !hasScope(t.Scope, "openid") {
+		unauthorized("insufficient_scope", "the openid scope is required", http.StatusForbidden)
+		return
+	}
+	u, err := s.store.UserByID(t.UserID)
+	if err != nil {
+		unauthorized("invalid_token", "the user no longer exists", http.StatusUnauthorized)
+		return
+	}
+	claims, err := s.userClaims(u, t.Scope)
+	if err != nil {
+		log.Printf("userinfo: %v", err)
+		oauthError(w, http.StatusInternalServerError, "server_error", "could not load claims")
+		return
+	}
+	writeJSON(w, http.StatusOK, claims)
+}
+
+// handleIntrospect implements RFC 7662 for confidential clients (e.g. CodeHavn
+// APIs validating access tokens presented by users or services).
+func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_request", "malformed request body")
+		return
+	}
+	client, ok := s.authenticateClient(w, r)
+	if !ok {
+		return
+	}
+	if !client.Confidential() {
+		oauthError(w, http.StatusUnauthorized, "invalid_client", "introspection requires a confidential client")
+		return
+	}
+	raw := r.PostForm.Get("token")
+	t, err := s.store.LookupToken(raw, "access")
+	if errors.Is(err, ErrNotFound) {
+		t, err = s.store.LookupToken(raw, "refresh")
+		if err == nil && t.ClientID != client.ID {
+			err = ErrNotFound // refresh tokens are only visible to their owner
+		}
+	}
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) {
+			log.Printf("introspect: %v", err)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	resp := map[string]any{
+		"active": true, "iss": s.issuer, "client_id": t.ClientID, "scope": t.Scope,
+		"iat": t.IssuedAt, "exp": t.ExpiresAt, "token_type": "Bearer",
+	}
+	if t.Kind == "refresh" {
+		resp["token_type"] = "refresh_token"
+	}
+	if t.UserID != 0 {
+		resp["sub"] = strconv.FormatInt(t.UserID, 10)
+	} else {
+		resp["sub"] = t.ClientID
+	}
+	writeJSON(w, http.StatusOK, resp)
+}

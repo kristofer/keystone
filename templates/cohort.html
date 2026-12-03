@@ -1,0 +1,32 @@
+{{define "content"}}
+<p>{{.Data.Cohort.OrgName}} · cohort <code>{{.Data.Cohort.Slug}}</code></p>
+<h2>Members</h2>
+<div id="members">{{template "members" .Data}}</div>
+<h2>Add or update a member</h2>
+<form method="post" action="/cohorts/{{.Data.Cohort.ID}}/members" hx-post="/cohorts/{{.Data.Cohort.ID}}/members" hx-target="#members" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Email <input type="email" name="email" required></label>
+  <label>Role
+    <select name="role">
+      <option value="student">Student</option>
+      <option value="admin">Cohort admin</option>
+    </select>
+  </label>
+  <fieldset>
+    <legend>New accounts only</legend>
+    <label>Name <input name="name" maxlength="200"></label>
+    <label>Initial password <input type="password" name="password" minlength="8" autocomplete="new-password"></label>
+  </fieldset>
+  <button type="submit">Save member</button>
+</form>
+{{end}}
+
+{{define "members"}}{{$c := .Cohort}}{{$csrf := .CSRF}}
+{{with .Members}}<ul>
+  {{range .}}<li>{{.Name}} &lt;{{.Email}}&gt; <span class="badge">{{.Role}}</span>
+    <form method="post" action="/cohorts/{{$c.ID}}/members/{{.ID}}/remove" hx-post="/cohorts/{{$c.ID}}/members/{{.ID}}/remove" hx-target="#members" class="inline">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <button type="submit">Remove</button>
+    </form></li>
+  {{end}}
+</ul>{{else}}<p>No members yet.</p>{{end}}{{template "clear-error"}}{{end}}
