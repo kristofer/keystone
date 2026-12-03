@@ -7,10 +7,10 @@
 <h2>New cohort</h2>
 <form method="post" action="/admin/orgs/{{.Data.Org.ID}}/cohorts" hx-post="/admin/orgs/{{.Data.Org.ID}}/cohorts" hx-target="#cohorts" hx-swap="beforeend" class="card">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="java-2026-spring"></label>
+  <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="java-2026-spring"></label>
   <label>Name <input name="name" required maxlength="200" placeholder="Java · Spring 2026"></label>
   <button type="submit">Create cohort</button>
 </form>
 {{end}}
 
-{{define "cohort-item"}}<li><a href="/cohorts/{{.ID}}">{{.Name}}</a> <code>{{.Slug}}</code></li>{{template "clear-error"}}{{end}}
+{{define "cohort-item"}}<li><a href="/cohorts/{{.ID}}">{{.Name}}</a> <code>{{.Slug}}</code></li>{{end}}

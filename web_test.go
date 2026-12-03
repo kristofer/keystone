@@ -353,3 +353,61 @@ func newStoreOnly(t *testing.T) *Store {
 	_, store, _ := newTestServer(t)
 	return store
 }
+
+func TestCrossSiteLoginIsRejected(t *testing.T) {
+	srv, store, _ := newTestServer(t)
+	mustUser(t, store, "ada@example.com", false)
+	form := url.Values{"email": {"ada@example.com"}, "password": {"password123"}}
+	w := do(t, srv, request{method: "POST", path: "/login", form: form, header: map[string]string{"Sec-Fetch-Site": "cross-site"}})
+	if w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("cross-site login: %d cookies=%v", w.Code, w.Result().Cookies())
+	}
+	w = do(t, srv, request{method: "POST", path: "/login", form: form, header: map[string]string{"Sec-Fetch-Site": "same-origin"}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("same-origin login: %d", w.Code)
+	}
+	// OAuth endpoints stay reachable from other origins.
+	w = do(t, srv, request{method: "POST", path: "/token", form: url.Values{"grant_type": {"client_credentials"}},
+		header: map[string]string{"Sec-Fetch-Site": "cross-site"}})
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("cross-site token request: %d", w.Code)
+	}
+}
+
+func TestHTMXErrorsAreRetargeted(t *testing.T) {
+	srv, store, _ := newTestServer(t)
+	org, _ := store.CreateOrg("codehavn", "CodeHavn")
+	cohort, _ := store.CreateCohort(org.ID, "java-2026", "Java 2026")
+	mustUser(t, store, "root@example.com", true)
+	cookie, csrf := login(t, srv, store, "root@example.com")
+	path := "/cohorts/" + strconv.FormatInt(cohort.ID, 10) + "/members/999/remove"
+
+	w := do(t, srv, request{method: "POST", path: path, cookie: cookie, htmx: true, header: map[string]string{"X-CSRF-Token": csrf}})
+	if w.Code != http.StatusNotFound || w.Header().Get("HX-Retarget") != "#form-error" {
+		t.Fatalf("htmx 404: %d %q", w.Code, w.Header().Get("HX-Retarget"))
+	}
+	w = do(t, srv, request{method: "POST", path: path, cookie: cookie, htmx: true, header: map[string]string{"X-CSRF-Token": "bad"}})
+	if w.Code != http.StatusForbidden || w.Header().Get("HX-Retarget") != "#form-error" || !strings.Contains(w.Body.String(), "CSRF") {
+		t.Fatalf("htmx csrf: %d %q %s", w.Code, w.Header().Get("HX-Retarget"), w.Body)
+	}
+	// The page config must let htmx swap these error responses.
+	w = do(t, srv, request{method: "GET", path: "/", cookie: cookie})
+	if !strings.Contains(w.Body.String(), `{&#34;code&#34;:&#34;[45]..&#34;,&#34;swap&#34;:true`) && !strings.Contains(w.Body.String(), `{"code":"[45]..","swap":true`) {
+		t.Fatalf("htmx-config does not swap 4xx/5xx errors")
+	}
+}
+
+func TestFullPagesHaveSingleFormErrorRegion(t *testing.T) {
+	srv, store, _ := newTestServer(t)
+	mustUser(t, store, "root@example.com", true)
+	cookie, csrf := login(t, srv, store, "root@example.com")
+	w := do(t, srv, request{method: "POST", path: "/admin/orgs", cookie: cookie, htmx: true,
+		form: url.Values{"csrf": {csrf}, "slug": {"codehavn"}, "name": {"CodeHavn"}}})
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `hx-swap-oob="true"`) {
+		t.Fatalf("htmx fragment: %d %s", w.Code, w.Body)
+	}
+	w = do(t, srv, request{method: "GET", path: "/admin/orgs", cookie: cookie})
+	if n := strings.Count(w.Body.String(), `id="form-error"`); n != 1 {
+		t.Fatalf("full page has %d form-error regions", n)
+	}
+}

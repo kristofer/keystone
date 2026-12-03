@@ -29,13 +29,13 @@ const (
 
 // Server is the Keystone HTTP application: OIDC provider plus admin UI.
 type Server struct {
-	store  *Store
-	issuer string
-	key    *rsa.PrivateKey
-	kid    string
-	pages  map[string]*template.Template
-	secure bool
-	mux    *http.ServeMux
+	store   *Store
+	issuer  string
+	key     *rsa.PrivateKey
+	kid     string
+	pages   map[string]*template.Template
+	secure  bool
+	handler http.Handler
 }
 
 // NewServer wires routes for an issuer such as "https://id.codehavn.dev".
@@ -101,7 +101,17 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /cohorts/{id}", s.requireLogin(s.handleCohort))
 	m.HandleFunc("POST /cohorts/{id}/members", s.requireLogin(s.handleAddMember))
 	m.HandleFunc("POST /cohorts/{id}/members/{uid}/remove", s.requireLogin(s.handleRemoveMember))
-	s.mux = m
+	// Reject cross-origin browser form posts (including login CSRF) using
+	// Sec-Fetch-Site/Origin. OAuth endpoints are designed to be called from
+	// other origins and authenticate requests themselves.
+	cop := http.NewCrossOriginProtection()
+	for _, p := range []string{"/authorize", "POST /token", "/userinfo", "POST /introspect"} {
+		cop.AddInsecureBypassPattern(p)
+	}
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, http.StatusForbidden, "Cross-origin request blocked.")
+	}))
+	s.handler = cop.Handler(m)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +120,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
-	s.mux.ServeHTTP(w, r)
+	s.handler.ServeHTTP(w, r)
 }
 
 // ---- sessions and authorization ----
@@ -167,7 +177,7 @@ func (s *Server) requireLogin(h authedHandler) http.HandlerFunc {
 				token = r.PostFormValue("csrf")
 			}
 			if subtle.ConstantTimeCompare([]byte(token), []byte(sess.CSRF)) != 1 {
-				http.Error(w, "invalid CSRF token", http.StatusForbidden)
+				s.renderError(w, r, http.StatusForbidden, "Invalid or missing CSRF token. Reload the page and try again.")
 				return
 			}
 		}
@@ -208,7 +218,12 @@ func (s *Server) execute(w http.ResponseWriter, status int, page, name string, d
 		return
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
+	err := t.ExecuteTemplate(&buf, name, data)
+	if err == nil && name != "layout" {
+		// Fragments are HTMX success responses: clear any earlier form error.
+		err = t.ExecuteTemplate(&buf, "clear-error", nil)
+	}
+	if err != nil {
 		log.Printf("render %s/%s: %v", page, name, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -239,7 +254,7 @@ func (s *Server) htmxError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("HX-Retarget", "#form-error")
 	w.Header().Set("HX-Reswap", "innerHTML")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if status < 400 || status == http.StatusUnprocessableEntity {
+	if status < 400 {
 		status = http.StatusUnprocessableEntity
 	}
 	w.WriteHeader(status)

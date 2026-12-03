@@ -73,4 +73,6 @@ pre-installs Go and warms the module/build cache for the Copilot cloud agent.
   error and `422`) for normal submissions. HTMX errors are swapped into
   `#form-error`.
 - State-changing browser requests require the session CSRF token (`csrf` form
-  field or `X-CSRF-Token` header).
+  field or `X-CSRF-Token` header). `http.CrossOriginProtection` additionally
+  rejects cross-site browser POSTs (including `/login`); only the OAuth
+  endpoints (`/authorize`, `/token`, `/userinfo`, `/introspect`) bypass it.

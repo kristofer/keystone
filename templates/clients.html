@@ -27,4 +27,4 @@
   {{if .Secret}}<p>Client secret (shown only once): <code>{{.Secret}}</code></p>{{end}}
 </div>{{end}}
 
-{{define "client-created"}}{{template "client-item" .Client}}<div id="created" hx-swap-oob="true">{{template "created-secret" .}}</div>{{template "clear-error"}}{{end}}
+{{define "client-created"}}{{template "client-item" .Client}}<div id="created" hx-swap-oob="true">{{template "created-secret" .}}</div>{{end}}
