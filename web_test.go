@@ -63,6 +63,8 @@ func TestSafeNext(t *testing.T) {
 		"https://evil.example": "/",
 		"//evil.example":       "/",
 		"/\\evil.example":      "/",
+		"/\t/evil.example":     "/",
+		"/%2F/evil.example":    "/%2F/evil.example",
 	} {
 		if got := safeNext(in); got != want {
 			t.Errorf("safeNext(%q) = %q, want %q", in, got, want)

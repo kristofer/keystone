@@ -284,8 +284,13 @@ func safeNext(next string) string {
 		return "/"
 	}
 	u, err := url.Parse(next)
-	if err != nil || u.Scheme != "" || u.Host != "" {
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return "/"
 	}
-	return next
+	// Rebuild from the parsed path and query so only a local path is returned.
+	local := (&url.URL{Path: u.Path, RawPath: u.RawPath, RawQuery: u.RawQuery}).String()
+	if !strings.HasPrefix(local, "/") || strings.HasPrefix(local, "//") {
+		return "/"
+	}
+	return local
 }
