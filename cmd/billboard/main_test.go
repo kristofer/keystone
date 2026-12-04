@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestBillboardLoginAndUserValidity(t *testing.T) {
@@ -112,5 +113,53 @@ func TestBillboardRejectsUnsafeConfiguration(t *testing.T) {
 		if _, err := newBillboard(tc.issuer, tc.base, tc.client); err == nil {
 			t.Errorf("accepted unsafe config: %+v", tc)
 		}
+	}
+}
+
+func TestConcurrentLoginTransactions(t *testing.T) {
+	app, err := newBillboard("http://localhost:8080", "http://localhost:8081", "billboard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var callbacks []string
+	var cookies []*http.Cookie
+	for range 2 {
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		location, err := url.Parse(w.Header().Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		callbacks = append(callbacks, "/callback?error=denied&state="+url.QueryEscape(location.Query().Get("state")))
+		cookies = append(cookies, w.Result().Cookies()...)
+	}
+	if len(cookies) != 2 || cookies[0].Name == cookies[1].Name {
+		t.Fatalf("concurrent logins must use separate cookies: %v", cookies)
+	}
+	for _, target := range callbacks {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].MaxAge != -1 {
+			t.Fatalf("callback did not consume its transaction: %d %v", w.Code, w.Result().Cookies())
+		}
+	}
+}
+
+func TestLoginTransactionsAreBounded(t *testing.T) {
+	app, err := newBillboard("http://localhost:8080", "http://localhost:8081", "billboard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 4096 {
+		app.transactions[time.Unix(int64(i), 0).String()] = transaction{expires: time.Now().Add(time.Minute)}
+	}
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusServiceUnavailable || len(app.transactions) != 4096 {
+		t.Fatalf("login limit: status %d, transactions %d", w.Code, len(app.transactions))
 	}
 }
