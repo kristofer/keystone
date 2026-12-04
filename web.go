@@ -75,10 +75,11 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, u User,
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u User, sess Session) {
 	var err error
+	var nextSessionToken string
 	if !checkPassword(u.PasswordHash, r.PostFormValue("current_password")) {
 		err = invalid("current password is incorrect")
 	} else {
-		err = s.store.SetPassword(u.ID, r.PostFormValue("new_password"))
+		nextSessionToken, err = s.store.SetPassword(u.ID, r.PostFormValue("new_password"), sess.token)
 	}
 	if err != nil {
 		status, msg := userMessage(err)
@@ -89,6 +90,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u 
 		s.dashboard(w, status, u, sess, msg, "")
 		return
 	}
+	s.setSessionCookie(w, nextSessionToken, int(sessionTTL.Seconds()))
 	if isHTMX(r) {
 		s.execute(w, http.StatusOK, "dashboard.html", "password-changed", nil)
 		return
