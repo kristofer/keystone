@@ -37,6 +37,28 @@ set things up. Cohort admins manage members from the dashboard.
 Run Keystone behind TLS in production. With an `https` issuer the session cookie
 is marked `Secure`.
 
+### Docker
+
+The `Dockerfile` builds a static binary and runs it as a non-root user in a
+distroless image (~15 MB). The SQLite database (including the signing key) is
+stored in the `/data` volume.
+
+```sh
+KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-password' \
+  docker compose up --build -d
+# or without compose:
+docker build -t keystone .
+docker run -d -p 8080:8080 -v keystone-data:/data \
+  -e KEYSTONE_ISSUER=http://localhost:8080 \
+  -e KEYSTONE_ADMIN_EMAIL=you@example.com -e KEYSTONE_ADMIN_PASSWORD='choose-a-long-password' \
+  keystone
+```
+
+Set `KEYSTONE_ISSUER` to the public URL clients use (for example
+`https://id.codehavn.dev` behind a TLS-terminating proxy). The admin variables
+are only read when no super admin exists, so they can be removed after the
+first start. `docker compose down -v` deletes the data volume.
+
 ## OpenID Connect
 
 Discovery: `GET /.well-known/openid-configuration`
