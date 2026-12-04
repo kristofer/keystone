@@ -1,0 +1,34 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":true,"error":true}]}'>
+<title>{{.Title}} · Keystone</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js"></script>
+</head>
+<body{{if .CSRF}} hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'{{end}}>
+<header>
+  <a class="brand" href="/">Keystone</a>
+  {{with .User}}
+  <nav>
+    <a href="/">Dashboard</a>
+    {{if .SuperAdmin}}<a href="/admin/orgs">Organizations</a> <a href="/admin/users">Users</a> <a href="/admin/clients">Clients</a>{{end}}
+  </nav>
+  <form method="post" action="/logout" class="inline">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <span>{{.Email}}</span> <button type="submit">Sign out</button>
+  </form>
+  {{end}}
+</header>
+<main>
+  <h1>{{.Title}}</h1>
+  <div id="form-error" class="error" role="alert">{{.Error}}</div>
+  {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
+  {{template "content" .}}
+</main>
+</body>
+</html>{{end}}
+
+{{define "clear-error"}}<div id="form-error" class="error" role="alert" hx-swap-oob="true"></div>{{end}}

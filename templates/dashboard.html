@@ -1,0 +1,23 @@
+{{define "content"}}
+<p>Signed in as <strong>{{.User.Name}}</strong> ({{.User.Email}}){{if .User.SuperAdmin}} · <span class="badge">super admin</span>{{end}}</p>
+<h2>Your cohorts</h2>
+{{with .Data.Memberships}}
+<ul>
+  {{range .}}
+  <li>{{.OrgName}} / {{.Name}} <span class="badge">{{.Role}}</span>
+    {{if or (eq .Role "admin") $.User.SuperAdmin}}<a href="/cohorts/{{.ID}}">Manage</a>{{end}}</li>
+  {{end}}
+</ul>
+{{else}}<p>You are not enrolled in any cohorts yet.</p>{{end}}
+
+<h2>Change password</h2>
+<form method="post" action="/account/password" hx-post="/account/password" hx-target="#password-result" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Current password <input type="password" name="current_password" required autocomplete="current-password"></label>
+  <label>New password <input type="password" name="new_password" required minlength="8" autocomplete="new-password"></label>
+  <button type="submit">Change password</button>
+  <p id="password-result" role="status"></p>
+</form>
+{{end}}
+
+{{define "password-changed"}}Password changed.{{end}}

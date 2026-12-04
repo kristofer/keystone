@@ -1,0 +1,21 @@
+# Local/dev deployment: `docker compose up --build`, then open http://localhost:8080.
+# In production, put Keystone behind a TLS-terminating proxy and set
+# KEYSTONE_ISSUER to its public https URL.
+services:
+  keystone:
+    build: .
+    image: keystone
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      KEYSTONE_ISSUER: ${KEYSTONE_ISSUER:-http://localhost:8080}
+      # Used only to create the first super admin when none exists.
+      KEYSTONE_ADMIN_EMAIL: ${KEYSTONE_ADMIN_EMAIL:-}
+      KEYSTONE_ADMIN_PASSWORD: ${KEYSTONE_ADMIN_PASSWORD:-}
+      KEYSTONE_ADMIN_NAME: ${KEYSTONE_ADMIN_NAME:-}
+    volumes:
+      - keystone-data:/data
+
+volumes:
+  keystone-data:

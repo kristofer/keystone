@@ -1,0 +1,9 @@
+# Local databases and build output
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+/keystone
+/keystone.exe
+*.test
+*.out

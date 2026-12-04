@@ -1,0 +1,16 @@
+{{define "content"}}
+<ul id="users">
+  {{range .Data.Users}}{{template "user-item" .}}{{end}}
+</ul>
+<h2>New user</h2>
+<form method="post" action="/admin/users" hx-post="/admin/users" hx-target="#users" hx-swap="beforeend" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Email <input type="email" name="email" required></label>
+  <label>Name <input name="name" required maxlength="200"></label>
+  <label>Initial password <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+  <label class="check"><input type="checkbox" name="super_admin"> Super admin</label>
+  <button type="submit">Create user</button>
+</form>
+{{end}}
+
+{{define "user-item"}}<li>{{.Name}} &lt;{{.Email}}&gt;{{if .SuperAdmin}} <span class="badge">super admin</span>{{end}}</li>{{end}}

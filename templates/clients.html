@@ -1,0 +1,30 @@
+{{define "content"}}
+<p>OAuth 2.0 / OpenID Connect clients are the CodeHavn applications that sign users in with Keystone.</p>
+<div id="created">{{with .Data.Created}}{{template "created-secret" .}}{{end}}</div>
+<ul id="clients">
+  {{range .Data.Clients}}{{template "client-item" .}}{{end}}
+</ul>
+<h2>New client</h2>
+<form method="post" action="/admin/clients" hx-post="/admin/clients" hx-target="#clients" hx-swap="beforeend" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Name <input name="name" required maxlength="200"></label>
+  <label>Redirect URIs (one per line) <textarea name="redirect_uris" required rows="3" placeholder="https://app.codehavn.dev/callback"></textarea></label>
+  <label>Type
+    <select name="type">
+      <option value="confidential">Confidential (server-side app or service, has a secret)</option>
+      <option value="public">Public (SPA / native app, PKCE only)</option>
+    </select>
+  </label>
+  <button type="submit">Register client</button>
+</form>
+{{end}}
+
+{{define "client-item"}}<li>{{.Name}} · <code>{{.ID}}</code> · {{if .Confidential}}confidential{{else}}public{{end}}
+  <ul>{{range .RedirectURIs}}<li><code>{{.}}</code></li>{{end}}</ul></li>{{end}}
+
+{{define "created-secret"}}<div class="flash" role="status">
+  <p>Client <code>{{.Client.ID}}</code> registered.</p>
+  {{if .Secret}}<p>Client secret (shown only once): <code>{{.Secret}}</code></p>{{end}}
+</div>{{end}}
+
+{{define "client-created"}}{{template "client-item" .Client}}<div id="created" hx-swap-oob="true">{{template "created-secret" .}}</div>{{end}}

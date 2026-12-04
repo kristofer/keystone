@@ -1,0 +1,296 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rsa"
+	"crypto/subtle"
+	"embed"
+	"errors"
+	"html/template"
+	"io/fs"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+//go:embed templates static
+var assets embed.FS
+
+const (
+	sessionCookie   = "keystone_session"
+	sessionTTL      = 12 * time.Hour
+	authCodeTTL     = 5 * time.Minute
+	accessTokenTTL  = time.Hour
+	refreshTokenTTL = 30 * 24 * time.Hour
+	idTokenTTL      = time.Hour
+)
+
+// Server is the Keystone HTTP application: OIDC provider plus admin UI.
+type Server struct {
+	store   *Store
+	issuer  string
+	key     *rsa.PrivateKey
+	kid     string
+	pages   map[string]*template.Template
+	secure  bool
+	handler http.Handler
+}
+
+// NewServer wires routes for an issuer such as "https://id.codehavn.dev".
+func NewServer(store *Store, issuer string) (*Server, error) {
+	issuer = strings.TrimRight(issuer, "/")
+	u, err := url.Parse(issuer)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("issuer must be an absolute http(s) URL without query or fragment")
+	}
+	key, kid, err := store.SigningKey()
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{store: store, issuer: issuer, key: key, kid: kid, secure: u.Scheme == "https", pages: map[string]*template.Template{}}
+	pages, err := fs.Glob(assets, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pages {
+		name := strings.TrimPrefix(p, "templates/")
+		if name == "layout.html" {
+			continue
+		}
+		t, err := template.ParseFS(assets, "templates/layout.html", p)
+		if err != nil {
+			return nil, err
+		}
+		s.pages[name] = t
+	}
+	s.routes()
+	return s, nil
+}
+
+func (s *Server) routes() {
+	m := http.NewServeMux()
+	static, _ := fs.Sub(assets, "static")
+	m.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+
+	// OpenID Connect / OAuth 2.0
+	m.HandleFunc("GET /.well-known/openid-configuration", s.handleDiscovery)
+	m.HandleFunc("GET /jwks.json", s.handleJWKS)
+	m.HandleFunc("/authorize", s.handleAuthorize)
+	m.HandleFunc("POST /token", s.handleToken)
+	m.HandleFunc("/userinfo", s.handleUserinfo)
+	m.HandleFunc("POST /introspect", s.handleIntrospect)
+
+	// Browser UI
+	m.HandleFunc("GET /login", s.handleLoginForm)
+	m.HandleFunc("POST /login", s.handleLogin)
+	m.HandleFunc("POST /logout", s.requireLogin(s.handleLogout))
+	m.HandleFunc("GET /{$}", s.requireLogin(s.handleDashboard))
+	m.HandleFunc("POST /account/password", s.requireLogin(s.handleChangePassword))
+
+	m.HandleFunc("GET /admin/orgs", s.requireSuperAdmin(s.handleOrgs))
+	m.HandleFunc("POST /admin/orgs", s.requireSuperAdmin(s.handleCreateOrg))
+	m.HandleFunc("GET /admin/orgs/{id}", s.requireSuperAdmin(s.handleOrg))
+	m.HandleFunc("POST /admin/orgs/{id}/cohorts", s.requireSuperAdmin(s.handleCreateCohort))
+	m.HandleFunc("GET /admin/users", s.requireSuperAdmin(s.handleUsers))
+	m.HandleFunc("POST /admin/users", s.requireSuperAdmin(s.handleCreateUser))
+	m.HandleFunc("GET /admin/clients", s.requireSuperAdmin(s.handleClients))
+	m.HandleFunc("POST /admin/clients", s.requireSuperAdmin(s.handleCreateClient))
+
+	m.HandleFunc("GET /cohorts/{id}", s.requireLogin(s.handleCohort))
+	m.HandleFunc("POST /cohorts/{id}/members", s.requireLogin(s.handleAddMember))
+	m.HandleFunc("POST /cohorts/{id}/members/{uid}/remove", s.requireLogin(s.handleRemoveMember))
+	// Reject cross-origin browser form posts (including login CSRF) using
+	// Sec-Fetch-Site/Origin. OAuth endpoints are designed to be called from
+	// other origins and authenticate requests themselves.
+	cop := http.NewCrossOriginProtection()
+	for _, p := range []string{"/authorize", "POST /token", "/userinfo", "POST /introspect"} {
+		cop.AddInsecureBypassPattern(p)
+	}
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, http.StatusForbidden, "Cross-origin request blocked.")
+	}))
+	s.handler = cop.Handler(m)
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	s.handler.ServeHTTP(w, r)
+}
+
+// ---- sessions and authorization ----
+
+type authedHandler func(w http.ResponseWriter, r *http.Request, u User, sess Session)
+
+func (s *Server) currentSession(r *http.Request) (User, Session, bool) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		return User{}, Session{}, false
+	}
+	sess, err := s.store.SessionByToken(c.Value)
+	if err != nil {
+		return User{}, Session{}, false
+	}
+	u, err := s.store.UserByID(sess.UserID)
+	if err != nil {
+		return User{}, Session{}, false
+	}
+	return u, sess, true
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
+// requireLogin redirects anonymous users to the login page and enforces a
+// per-session CSRF token on every state-changing request.
+func (s *Server) requireLogin(h authedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, sess, ok := s.currentSession(r)
+		if !ok {
+			next := "/"
+			if r.Method == http.MethodGet {
+				next = r.URL.RequestURI()
+			}
+			target := "/login?next=" + url.QueryEscape(next)
+			if isHTMX(r) {
+				w.Header().Set("HX-Redirect", target)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			token := r.Header.Get("X-CSRF-Token")
+			if token == "" {
+				token = r.PostFormValue("csrf")
+			}
+			if subtle.ConstantTimeCompare([]byte(token), []byte(sess.CSRF)) != 1 {
+				s.renderError(w, r, http.StatusForbidden, "Invalid or missing CSRF token. Reload the page and try again.")
+				return
+			}
+		}
+		h(w, r, u, sess)
+	}
+}
+
+func (s *Server) requireSuperAdmin(h authedHandler) http.HandlerFunc {
+	return s.requireLogin(func(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+		if !u.SuperAdmin {
+			s.renderError(w, r, http.StatusForbidden, "Only super admins can access this page.")
+			return
+		}
+		h(w, r, u, sess)
+	})
+}
+
+// ---- rendering ----
+
+type pageData struct {
+	Title string
+	User  *User
+	CSRF  string
+	Error string
+	Flash string
+	Data  any
+}
+
+func newPage(title string, u User, sess Session, data any) pageData {
+	return pageData{Title: title, User: &u, CSRF: sess.CSRF, Data: data}
+}
+
+func (s *Server) execute(w http.ResponseWriter, status int, page, name string, data any) {
+	t, ok := s.pages[page]
+	if !ok {
+		log.Printf("missing template %s", page)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	err := t.ExecuteTemplate(&buf, name, data)
+	if err == nil && name != "layout" {
+		// Fragments are HTMX success responses: clear any earlier form error.
+		err = t.ExecuteTemplate(&buf, "clear-error", nil)
+	}
+	if err != nil {
+		log.Printf("render %s/%s: %v", page, name, err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write(buf.Bytes())
+}
+
+func (s *Server) render(w http.ResponseWriter, status int, page string, data pageData) {
+	s.execute(w, status, page, "layout", data)
+}
+
+func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	if isHTMX(r) {
+		s.htmxError(w, status, msg)
+		return
+	}
+	data := pageData{Title: http.StatusText(status), Error: msg}
+	if u, sess, ok := s.currentSession(r); ok {
+		data.User, data.CSRF = &u, sess.CSRF
+	}
+	s.render(w, status, "error.html", data)
+}
+
+// htmxError swaps msg into the page's #form-error region.
+func (s *Server) htmxError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("HX-Retarget", "#form-error")
+	w.Header().Set("HX-Reswap", "innerHTML")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if status < 400 {
+		status = http.StatusUnprocessableEntity
+	}
+	w.WriteHeader(status)
+	w.Write([]byte(template.HTMLEscapeString(msg)))
+}
+
+// userMessage converts a store error into a status and a message that is
+// safe to display; unexpected errors are logged and hidden.
+func userMessage(err error) (int, string) {
+	var ve *ValidationError
+	switch {
+	case errors.As(err, &ve):
+		return http.StatusUnprocessableEntity, ve.Msg
+	case errors.Is(err, ErrConflict):
+		return http.StatusUnprocessableEntity, "That already exists."
+	case errors.Is(err, ErrNotFound):
+		return http.StatusNotFound, "Not found."
+	default:
+		log.Printf("internal error: %v", err)
+		return http.StatusInternalServerError, "Something went wrong. Please try again."
+	}
+}
+
+// safeNext only allows local, path-absolute redirect targets.
+func safeNext(next string) string {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
+		return "/"
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return "/"
+	}
+	// Rebuild from the parsed path and query so only a local path is returned.
+	local := (&url.URL{Path: u.Path, RawPath: u.RawPath, RawQuery: u.RawQuery}).String()
+	if !strings.HasPrefix(local, "/") || strings.HasPrefix(local, "//") {
+		return "/"
+	}
+	return local
+}
