@@ -136,6 +136,7 @@ func (s *Server) currentSession(r *http.Request) (User, Session, bool) {
 	if err != nil {
 		return User{}, Session{}, false
 	}
+	sess.token = c.Value
 	u, err := s.store.UserByID(sess.UserID)
 	if err != nil {
 		return User{}, Session{}, false

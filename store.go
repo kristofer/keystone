@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -118,6 +119,24 @@ type Store struct {
 
 // OpenStore opens (creating if needed) the SQLite database at path.
 func OpenStore(path string) (*Store, error) {
+	if path != ":memory:" {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("secure database file: %w", err)
+		}
+		if err := f.Chmod(0o600); err != nil {
+			f.Close()
+			return nil, fmt.Errorf("secure database file: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return nil, fmt.Errorf("close database file: %w", err)
+		}
+		for _, suffix := range []string{"-wal", "-shm"} {
+			if err := os.Chmod(path+suffix, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("secure database sidecar: %w", err)
+			}
+		}
+	}
 	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -257,19 +276,46 @@ func (s *Store) CountSuperAdmins() (int, error) {
 	return n, err
 }
 
-func (s *Store) SetPassword(userID int64, password string) error {
+func (s *Store) SetPassword(userID int64, password, currentSessionToken string) (string, error) {
 	hash, err := hashPassword(password)
 	if err != nil {
-		return err
+		return "", err
 	}
-	res, err := s.db.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	nextSessionToken := randomToken()
+	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return "", err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	if err != nil {
+		return "", err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
-	return nil
+	if _, err := tx.Exec(`DELETE FROM tokens WHERE user_id = ?`, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(`DELETE FROM auth_codes WHERE user_id = ?`, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, userID, hashToken(currentSessionToken)); err != nil {
+		return "", err
+	}
+	res, err = tx.Exec(`UPDATE sessions SET token_hash = ? WHERE user_id = ? AND token_hash = ? AND expires_at > ?`,
+		hashToken(nextSessionToken), userID, hashToken(currentSessionToken), s.now().Unix())
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return nextSessionToken, nil
 }
 
 // Authenticate checks an email/password pair. It returns ErrNotFound for any
@@ -689,6 +735,7 @@ func (s *Store) PurgeExpired() error {
 // ---- browser sessions ----
 
 type Session struct {
+	token    string
 	UserID   int64
 	CSRF     string
 	AuthTime int64

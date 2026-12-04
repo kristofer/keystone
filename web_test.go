@@ -3,10 +3,43 @@ package main
 import (
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestOpenStoreRestrictsDatabasePermissions(t *testing.T) {
+	path := t.TempDir() + "/keystone.db"
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range []string{path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(file)
+		if os.IsNotExist(err) && file != path {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got&0o077 != 0 {
+			t.Errorf("%s permissions = %04o, want no group/other access", file, got)
+		}
+	}
+}
 
 func TestLoginAndLogout(t *testing.T) {
 	srv, store, _ := newTestServer(t)
@@ -295,8 +328,28 @@ func TestCohortAdminManagesMembers(t *testing.T) {
 
 func TestChangePassword(t *testing.T) {
 	srv, store, _ := newTestServer(t)
-	mustUser(t, store, "ada@example.com", false)
+	u := mustUser(t, store, "ada@example.com", false)
 	cookie, csrf := login(t, srv, store, "ada@example.com")
+	otherSession, _, err := store.CreateSession(u.ID, sessionTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _, err := store.CreateClient("Portal", "https://portal.example/callback", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access, err := store.IssueToken(Token{Kind: "access", ClientID: client.ID, UserID: u.ID, ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh, err := store.IssueToken(Token{Kind: "refresh", ClientID: client.ID, UserID: u.ID, ExpiresAt: time.Now().Add(24 * time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := store.CreateAuthCode(AuthCode{ClientID: client.ID, UserID: u.ID, ExpiresAt: time.Now().Add(authCodeTTL).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	w := do(t, srv, request{method: "POST", path: "/account/password", cookie: cookie, htmx: true,
 		header: map[string]string{"X-CSRF-Token": csrf}, form: url.Values{"current_password": {"nope"}, "new_password": {"newpassword1"}}})
@@ -310,6 +363,40 @@ func TestChangePassword(t *testing.T) {
 	}
 	if _, err := store.Authenticate("ada@example.com", "newpassword1"); err != nil {
 		t.Fatal("new password not stored")
+	}
+	if _, err := store.SessionByToken(cookie); err != ErrNotFound {
+		t.Fatalf("old session survived password change: %v", err)
+	}
+	if _, err := store.SessionByToken(otherSession); err != ErrNotFound {
+		t.Fatalf("other session survived password change: %v", err)
+	}
+	if _, err := store.LookupToken(access, "access"); err != ErrNotFound {
+		t.Fatalf("access token survived password change: %v", err)
+	}
+	if _, err := store.LookupToken(refresh, "refresh"); err != ErrNotFound {
+		t.Fatalf("refresh token survived password change: %v", err)
+	}
+	if _, err := store.ConsumeAuthCode(code); err != ErrNotFound {
+		t.Fatalf("authorization code survived password change: %v", err)
+	}
+	var newCookie string
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookie {
+			newCookie = c.Value
+		}
+	}
+	if newCookie == "" || newCookie == cookie {
+		t.Fatal("password change did not rotate the current session cookie")
+	}
+	newSession, err := store.SessionByToken(newCookie)
+	if err != nil {
+		t.Fatalf("rotated session is invalid: %v", err)
+	}
+	if newSession.CSRF != csrf {
+		t.Fatal("session rotation unexpectedly changed the CSRF token")
+	}
+	if w := do(t, srv, request{method: "GET", path: "/", cookie: newCookie}); w.Code != http.StatusOK {
+		t.Fatalf("rotated session cannot access dashboard: %d", w.Code)
 	}
 }
 
