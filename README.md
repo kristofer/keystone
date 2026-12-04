@@ -97,6 +97,36 @@ screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated
 logout, dynamic client registration, signing key rotation, login rate limiting,
 and email verification.
 
+## Billboard example client
+
+Billboard is a separate, single-page example application that signs in users
+through Keystone. In Keystone's **Clients** page, register a **public** client
+named Billboard with the exact redirect URI `http://localhost:8081/callback`.
+Copy its client ID, then start Billboard in another terminal:
+
+```sh
+BILLBOARD_CLIENT_ID='<registered-client-id>' go run ./cmd/billboard
+```
+
+Visit `http://localhost:8081/` and sign in with a Keystone account. Billboard
+uses authorization code flow with PKCE and checks Keystone's `/userinfo` on
+every page request, so expired tokens and deleted users cannot access the page.
+It keeps tokens and login sessions in memory; restarting Billboard signs users
+out. It does not use or validate ID tokens: the user identity is obtained from
+the configured Keystone server's `/userinfo` endpoint.
+
+| Flag / env var | Default | Purpose |
+| --- | --- | --- |
+| `-addr` / `BILLBOARD_ADDR` | `:8081` | Listen address |
+| `-issuer` / `KEYSTONE_ISSUER` | `http://localhost:8080` | Public Keystone issuer URL |
+| `-url` / `BILLBOARD_URL` | `http://localhost:8081` | Public Billboard origin |
+| `-client-id` / `BILLBOARD_CLIENT_ID` | — | Registered public client ID |
+
+For deployment, use HTTPS for both public URLs and register
+`<BILLBOARD_URL>/callback` exactly. HTTP is accepted only for loopback
+development. Run Billboard behind a TLS-terminating proxy; its in-memory
+sessions require a single instance.
+
 ## Development
 
 See [AGENTS.md](AGENTS.md) for the development and GitHub agent workflow.
