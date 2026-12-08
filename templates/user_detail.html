@@ -1,0 +1,33 @@
+{{define "content"}}
+{{template "user-details" .Data}}
+{{end}}
+
+{{define "user-details"}}
+<section id="user-details">
+  <p>Status: <strong>{{.User.Status}}</strong></p>
+  <p>Last sign-in: {{.LastLogin}}</p>
+  <form method="post" action="/admin/users/{{.User.ID}}/edit" hx-post="/admin/users/{{.User.ID}}/edit" hx-target="#user-details" hx-swap="outerHTML" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Name <input name="name" value="{{.User.Name}}" required maxlength="200"></label>
+    <label>Email <input type="email" name="email" value="{{.User.Email}}" required></label>
+    <button type="submit">Save changes</button>
+  </form>
+  {{if eq .User.Status "disabled"}}
+  <form method="post" action="/admin/users/{{.User.ID}}/enable" hx-post="/admin/users/{{.User.ID}}/enable" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Enable user</button>
+  </form>
+  {{else}}
+  <form method="post" action="/admin/users/{{.User.ID}}/disable" hx-post="/admin/users/{{.User.ID}}/disable" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Disable user</button>
+  </form>
+  {{end}}
+  {{if and .User.LoginHistoryKnown (not .User.LastLoginAt)}}
+  <form method="post" action="/admin/users/{{.User.ID}}/delete" hx-post="/admin/users/{{.User.ID}}/delete">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Delete user</button>
+  </form>
+  {{end}}
+</section>
+{{end}}

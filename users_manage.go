@@ -1,0 +1,244 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// CreateLoginSession records a successful interactive login and creates its
+// session together, conditional on the credentials and account still being valid.
+func (s *Store) CreateLoginSession(u User, ttl time.Duration) (string, Session, error) {
+	raw := randomToken()
+	now := s.now()
+	sess := Session{UserID: u.ID, CSRF: randomToken(), AuthTime: now.Unix()}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", Session{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE users SET status = 'active', last_login_at = ?
+		WHERE id = ? AND status = 'active' AND password_hash = ?`, now.Unix(), u.ID, u.PasswordHash)
+	if err != nil {
+		return "", Session{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", Session{}, ErrNotFound
+	}
+	_, err = tx.Exec(`INSERT INTO sessions (token_hash, user_id, csrf, auth_time, expires_at) VALUES (?, ?, ?, ?, ?)`,
+		hashToken(raw), u.ID, sess.CSRF, sess.AuthTime, now.Add(ttl).Unix())
+	if err != nil {
+		return "", Session{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", Session{}, err
+	}
+	return raw, sess, nil
+}
+
+func (s *Store) updateManagedUser(actor, id int64, email, name string) error {
+	email, err := normalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	name, err = validName(name)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE users SET email = ?, name = ? WHERE id = ?`, email, name, id)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if err := recordAudit(tx, &actor, "user_updated", "user", strconv.FormatInt(id, 10)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) setUserDisabled(actor, id int64, disabled bool) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	action := "user_enabled"
+	query := `UPDATE users SET status = COALESCE(status_before_disabled, 'active'), status_before_disabled = NULL
+		WHERE id = ? AND status = 'disabled'`
+	if disabled {
+		action = "user_disabled"
+		query = `UPDATE users SET status_before_disabled = status, status = 'disabled'
+			WHERE id = ? AND status IN ('active', 'invited')
+			AND (super_admin = 0 OR status != 'active' OR
+			(SELECT COUNT(*) FROM users WHERE super_admin = 1 AND status = 'active') > 1)`
+	}
+	res, err := tx.Exec(query, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var exists int
+		if err := tx.QueryRow(`SELECT 1 FROM users WHERE id = ?`, id).Scan(&exists); err != nil {
+			return notFound(err)
+		}
+		return invalid("user cannot be changed to that status; at least one active super admin must remain")
+	}
+	if disabled {
+		for _, table := range []string{"sessions", "tokens", "auth_codes"} {
+			if _, err := tx.Exec(`DELETE FROM `+table+` WHERE user_id = ?`, id); err != nil {
+				return err
+			}
+		}
+	}
+	if err := recordAudit(tx, &actor, action, "user", strconv.FormatInt(id, 10)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) deleteManagedUser(actor, id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`DELETE FROM users WHERE id = ? AND last_login_at IS NULL AND login_history_known = 1
+		AND (super_admin = 0 OR status != 'active' OR
+		(SELECT COUNT(*) FROM users WHERE super_admin = 1 AND status = 'active') > 1)`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var exists int
+		if err := tx.QueryRow(`SELECT 1 FROM users WHERE id = ?`, id).Scan(&exists); err != nil {
+			return notFound(err)
+		}
+		return invalid("only users known to have never signed in can be deleted, and at least one active super admin must remain")
+	}
+	if err := recordAudit(tx, &actor, "user_deleted", "user", strconv.FormatInt(id, 10)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type managedUserData struct {
+	User      User
+	CSRF      string
+	LastLogin string
+}
+
+func (s *Server) managedUser(id int64, sess Session) (managedUserData, error) {
+	u, err := s.store.UserByID(id)
+	d := managedUserData{User: u, CSRF: sess.CSRF, LastLogin: "Never"}
+	if u.LastLoginAt != nil {
+		d.LastLogin = time.Unix(*u.LastLoginAt, 0).UTC().Format("2006-01-02 15:04:05 UTC")
+	} else if !u.LoginHistoryKnown {
+		d.LastLogin = "Unknown"
+	}
+	return d, err
+}
+
+func (s *Server) showUser(w http.ResponseWriter, r *http.Request, status int, actor User, sess Session, msg string) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.renderError(w, r, http.StatusNotFound, "User not found.")
+		return
+	}
+	d, err := s.managedUser(id, sess)
+	if err != nil {
+		st, text := userMessage(err)
+		s.renderError(w, r, st, text)
+		return
+	}
+	p := newPage("User", actor, sess, d)
+	p.Error = msg
+	s.render(w, status, "user_detail.html", p)
+}
+
+func (s *Server) handleUser(w http.ResponseWriter, r *http.Request, actor User, sess Session) {
+	s.showUser(w, r, http.StatusOK, actor, sess, "")
+}
+
+func (s *Server) managedUserResult(w http.ResponseWriter, r *http.Request, actor User, sess Session, id int64, err error) {
+	if err == nil && isHTMX(r) {
+		var d managedUserData
+		d, err = s.managedUser(id, sess)
+		if err == nil {
+			s.execute(w, http.StatusOK, "user_detail.html", "user-details", d)
+			return
+		}
+	}
+	if errors.Is(err, ErrNotFound) {
+		s.renderError(w, r, http.StatusNotFound, "User not found.")
+		return
+	}
+	s.formResult(w, r, err, func(status int, msg string) { s.showUser(w, r, status, actor, sess, msg) },
+		"", "", nil, "/admin/users/"+strconv.FormatInt(id, 10))
+}
+
+func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, actor User, sess Session) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.renderError(w, r, http.StatusNotFound, "User not found.")
+		return
+	}
+	err := s.store.updateManagedUser(actor.ID, id, r.PostFormValue("email"), r.PostFormValue("name"))
+	s.managedUserResult(w, r, actor, sess, id, err)
+}
+
+func (s *Server) changeUserStatus(w http.ResponseWriter, r *http.Request, actor User, sess Session, disabled bool) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.renderError(w, r, http.StatusNotFound, "User not found.")
+		return
+	}
+	err := s.store.setUserDisabled(actor.ID, id, disabled)
+	if err == nil && disabled && id == actor.ID {
+		s.setSessionCookie(w, "", -1)
+		if isHTMX(r) {
+			w.Header().Set("HX-Redirect", "/login")
+			w.WriteHeader(http.StatusOK)
+		} else {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+		}
+		return
+	}
+	s.managedUserResult(w, r, actor, sess, id, err)
+}
+
+func (s *Server) handleDisableUser(w http.ResponseWriter, r *http.Request, actor User, sess Session) {
+	s.changeUserStatus(w, r, actor, sess, true)
+}
+
+func (s *Server) handleEnableUser(w http.ResponseWriter, r *http.Request, actor User, sess Session) {
+	s.changeUserStatus(w, r, actor, sess, false)
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, actor User, sess Session) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.renderError(w, r, http.StatusNotFound, "User not found.")
+		return
+	}
+	err := s.store.deleteManagedUser(actor.ID, id)
+	if err != nil {
+		s.managedUserResult(w, r, actor, sess, id, err)
+		return
+	}
+	if isHTMX(r) {
+		w.Header().Set("HX-Redirect", "/admin/users")
+		return
+	}
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+}

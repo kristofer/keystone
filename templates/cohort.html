@@ -1,5 +1,6 @@
 {{define "content"}}
 <p>{{.Data.Cohort.OrgName}} · cohort <code>{{.Data.Cohort.Slug}}</code></p>
+{{if .User.SuperAdmin}}<p><a href="/admin/cohorts/{{.Data.Cohort.ID}}/settings">Cohort settings</a></p>{{end}}
 <h2>Members</h2>
 <div id="members">{{template "members" .Data}}</div>
 <h2>Add or update a member</h2>

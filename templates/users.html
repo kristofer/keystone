@@ -13,4 +13,4 @@
 </form>
 {{end}}
 
-{{define "user-item"}}<li>{{.Name}} &lt;{{.Email}}&gt;{{if .SuperAdmin}} <span class="badge">super admin</span>{{end}}</li>{{end}}
+{{define "user-item"}}<li><a href="/admin/users/{{.ID}}">{{.Name}}</a> &lt;{{.Email}}&gt; <span class="badge">{{.Status}}</span>{{if .SuperAdmin}} <span class="badge">super admin</span>{{end}}</li>{{end}}

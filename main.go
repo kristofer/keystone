@@ -1,6 +1,6 @@
-// Command keystone is a small OpenID Connect identity provider for CodeHavn
-// applications. It manages organizations, cohorts (course offerings), their
-// students and admins, and issues OAuth 2.0 / OIDC tokens describing them.
+// Command keystone is a small OpenID Connect identity provider for applications.
+// It manages organizations, cohorts (course offerings), their students and
+// admins, and issues OAuth 2.0 / OIDC tokens describing them.
 package main
 
 import (

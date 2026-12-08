@@ -1,0 +1,24 @@
+{{define "content"}}
+<p><a href="/admin/orgs/{{.Data.Cohort.OrgID}}">Back to organization</a> · <a href="/cohorts/{{.Data.Cohort.ID}}">Members</a></p>
+<div id="cohort-settings">{{template "cohort-settings" .Data}}</div>
+{{end}}
+
+{{define "cohort-settings"}}
+<p>{{.Cohort.OrgName}} · cohort <code>{{.Cohort.Slug}}</code> · {{if .Archived}}Archived{{else}}Active{{end}}</p>
+<form method="post" action="/admin/cohorts/{{.Cohort.ID}}/settings" hx-post="/admin/cohorts/{{.Cohort.ID}}/settings" hx-target="#cohort-settings" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Name <input name="name" value="{{.Cohort.Name}}" required maxlength="200"></label>
+  <button type="submit">Save cohort</button>
+</form>
+{{if .Archived}}
+<form method="post" action="/admin/cohorts/{{.Cohort.ID}}/unarchive" hx-post="/admin/cohorts/{{.Cohort.ID}}/unarchive" hx-target="#cohort-settings">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit">Unarchive cohort</button>
+</form>
+{{else}}
+<form method="post" action="/admin/cohorts/{{.Cohort.ID}}/archive" hx-post="/admin/cohorts/{{.Cohort.ID}}/archive" hx-target="#cohort-settings">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit">Archive cohort</button>
+</form>
+{{end}}
+{{end}}

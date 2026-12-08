@@ -1,5 +1,6 @@
 {{define "content"}}
 <p>Organization <code>{{.Data.Org.Slug}}</code> · <a href="/admin/orgs">All organizations</a></p>
+<p><a href="/admin/orgs/{{.Data.Org.ID}}/settings">Organization settings and archived cohorts</a></p>
 <h2>Cohorts</h2>
 <ul id="cohorts">
   {{range .Data.Cohorts}}{{template "cohort-item" .}}{{end}}
