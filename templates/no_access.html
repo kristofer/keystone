@@ -1,0 +1,5 @@
+{{define "content"}}
+<p>{{.Data.AppName}} is not available to your account.</p>
+<p>{{.Data.Reason}}</p>
+{{if .Data.BackURL}}<p><a href="{{.Data.BackURL}}">Back to {{.Data.AppName}}</a></p>{{end}}
+{{end}}

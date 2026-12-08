@@ -1,6 +1,10 @@
 package main
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
+	"net/url"
+)
 
 type appItem struct {
 	App  App
@@ -50,4 +54,90 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request, u User,
 		r.PostFormValue("home_url"), r.PostFormValue("description"), r.PostFormValue("disabled") == "on")
 	s.formResult(w, r, err, func(status int, msg string) { s.showApps(w, status, u, sess, msg, nil) },
 		"clients.html", "client-item", appItem{App: app, CSRF: sess.CSRF}, "/admin/clients")
+}
+
+func appAccessPath(id string) string {
+	return "/admin/clients/" + url.PathEscape(id) + "/access"
+}
+
+func (s *Server) showAppAccess(w http.ResponseWriter, r *http.Request, u User, sess Session, status int, msg string, check *accessCheck) {
+	d, err := s.store.appAccess(r.PathValue("id"), sess.CSRF)
+	if err != nil {
+		status, msg = userMessage(err)
+		s.renderError(w, r, status, msg)
+		return
+	}
+	d.Check = check
+	p := newPage("App access", u, sess, d)
+	p.Error = msg
+	s.render(w, status, "app_access.html", p)
+}
+
+func (s *Server) handleAppAccess(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	s.showAppAccess(w, r, u, sess, http.StatusOK, "", nil)
+}
+
+func (s *Server) appGrantResult(w http.ResponseWriter, r *http.Request, u User, sess Session, grant bool) {
+	id := r.PathValue("id")
+	err := s.store.changeAppGrant(u.ID, id, r.PostFormValue("subject_type"), r.PostFormValue("subject_id"), grant)
+	if err == nil && isHTMX(r) {
+		var d appAccessData
+		d, err = s.store.appAccess(id, sess.CSRF)
+		if err == nil {
+			s.execute(w, http.StatusOK, "app_access.html", "access", d)
+			return
+		}
+	}
+	if errors.Is(err, ErrNotFound) {
+		s.renderError(w, r, http.StatusNotFound, "App not found.")
+		return
+	}
+	s.formResult(w, r, err, func(status int, msg string) {
+		s.showAppAccess(w, r, u, sess, status, msg, nil)
+	}, "", "", nil, appAccessPath(id))
+}
+
+func (s *Server) handleGrantAppAccess(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	s.appGrantResult(w, r, u, sess, true)
+}
+
+func (s *Server) handleRevokeAppAccess(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	s.appGrantResult(w, r, u, sess, false)
+}
+
+func (s *Server) handleCheckAppAccess(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	id := r.PathValue("id")
+	_, err := s.store.appByID(id)
+	if err != nil {
+		status, msg := userMessage(err)
+		s.renderError(w, r, status, msg)
+		return
+	}
+	person, err := s.store.UserByEmail(r.PostFormValue("email"))
+	if errors.Is(err, ErrNotFound) {
+		err = invalid("no person exists for that email")
+	}
+	var result *accessCheck
+	if err == nil {
+		var allowed bool
+		var reason string
+		allowed, reason, err = checkAppAccess(s.store.db, person.ID, id)
+		if err == nil {
+			result = &accessCheck{Email: person.Email, Allowed: allowed, Reason: reason}
+		}
+	}
+	if err != nil {
+		status, msg := userMessage(err)
+		if isHTMX(r) {
+			s.htmxError(w, status, msg)
+		} else {
+			s.showAppAccess(w, r, u, sess, status, msg, nil)
+		}
+		return
+	}
+	if isHTMX(r) {
+		s.execute(w, http.StatusOK, "app_access.html", "check-result", result)
+		return
+	}
+	s.showAppAccess(w, r, u, sess, http.StatusOK, "", result)
 }

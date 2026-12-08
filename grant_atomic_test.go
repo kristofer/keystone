@@ -15,6 +15,9 @@ func TestGrantIssuanceRollsBackOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, 'user', ?)`, client.ID, user.ID); err != nil {
+		t.Fatal(err)
+	}
 	code, err := store.CreateAuthCode(AuthCode{ClientID: client.ID, UserID: user.ID, RedirectURI: testRedirect,
 		Scope: "openid offline_access", CodeChallenge: s256(testVerifier), ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	if err != nil {
@@ -117,6 +120,9 @@ func TestGrantExchangeSerializesWithDisable(t *testing.T) {
 				user := mustUser(t, store, "member@example.com", false)
 				client, _, err := store.CreateClient("App", testRedirect, false)
 				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, 'user', ?)`, client.ID, user.ID); err != nil {
 					t.Fatal(err)
 				}
 				other, err := OpenStore(path)

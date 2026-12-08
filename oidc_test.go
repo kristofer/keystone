@@ -76,6 +76,9 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, 'cohort', ?)`, client.ID, c1.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	// Anonymous users are sent to the login page, which returns them to /authorize.
 	authz := authorizeQuery(client.ID, nil)
@@ -193,8 +196,11 @@ func TestAuthorizeRejectsInvalidRequests(t *testing.T) {
 
 func TestTokenEndpointRejectsBadRequests(t *testing.T) {
 	srv, store, _ := newTestServer(t)
-	mustUser(t, store, "ada@example.com", false)
+	user := mustUser(t, store, "ada@example.com", false)
 	client, secret, _ := store.CreateClient("Portal", testRedirect, true)
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, 'user', ?)`, client.ID, user.ID); err != nil {
+		t.Fatal(err)
+	}
 	cookie, _ := login(t, srv, store, "ada@example.com")
 
 	newCode := func() string {

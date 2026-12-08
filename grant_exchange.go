@@ -71,6 +71,19 @@ func (s *Store) exchangeGrantTx(tx *sql.Tx, kind, raw, clientID, redirect, verif
 	if err != nil {
 		return exchangedGrant{}, err
 	}
+	allowed, reason, accessErr := checkAppAccess(tx, uid, clientID)
+	if accessErr != nil || !allowed {
+		if accessErr != nil {
+			log.Printf("check application access during grant exchange: %v", accessErr)
+			reason = "Unable to verify application access."
+		}
+		if err := recordAuditWithDetail(tx, &uid, "app_access_denied", "client", clientID, reason); err != nil {
+			return exchangedGrant{}, err
+		}
+		// Commit the consumed grant and refusal audit together. A later grant
+		// cannot make this already-refused code or refresh token usable again.
+		return exchangedGrant{}, ErrNotFound
+	}
 	g.IssuedAt = time.Now()
 	g.Access, err = issueGrantToken(tx, Token{Kind: "access", ClientID: clientID, UserID: uid, Scope: g.Scope,
 		AuthTime: g.AuthTime, IssuedAt: g.IssuedAt.Unix(), ExpiresAt: g.IssuedAt.Add(accessTokenTTL).Unix()})
@@ -115,6 +128,14 @@ func (s *Server) issueClientCredentials(w http.ResponseWriter, r *http.Request) 
 	}
 	app, err := scanApp(tx.QueryRow(`SELECT `+appColumns+` FROM clients WHERE id = ?`, id))
 	ok = err == nil && !app.Disabled
+	if err == nil && app.Disabled && app.Confidential() &&
+		subtle.ConstantTimeCompare([]byte(hashToken(secret)), []byte(app.SecretHash)) == 1 {
+		if auditErr := recordAuditWithDetail(tx, nil, "app_access_denied", "client", app.ID, "application is disabled"); auditErr != nil {
+			log.Printf("audit disabled client-credentials refusal: %v", auditErr)
+		} else if auditErr = tx.Commit(); auditErr != nil {
+			log.Printf("commit disabled client-credentials refusal audit: %v", auditErr)
+		}
+	}
 	if ok && app.Confidential() {
 		ok = subtle.ConstantTimeCompare([]byte(hashToken(secret)), []byte(app.SecretHash)) == 1
 	} else if ok && secret != "" {
