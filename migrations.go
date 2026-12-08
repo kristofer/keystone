@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 2
+const currentSchemaVersion = 3
 
 type migrationExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -47,6 +47,49 @@ var schemaMigrations = []struct {
 					target_id TEXT NOT NULL,
 					detail TEXT NOT NULL DEFAULT ''
 				)`,
+			}
+			for _, statement := range statements {
+				if _, err := tx.ExecContext(context.Background(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
+	{
+		version: 3,
+		apply: func(tx migrationExecutor) error {
+			statements := []string{
+				`CREATE TABLE app_grants (
+					client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+					subject_type TEXT NOT NULL CHECK (subject_type IN ('cohort', 'user')),
+					subject_id INTEGER NOT NULL CHECK (subject_id > 0),
+					UNIQUE (client_id, subject_type, subject_id)
+				)`,
+				`CREATE TRIGGER app_grants_validate_subject_insert
+				BEFORE INSERT ON app_grants
+				WHEN (NEW.subject_type = 'user' AND NOT EXISTS (SELECT 1 FROM users WHERE id = NEW.subject_id))
+					OR (NEW.subject_type = 'cohort' AND NOT EXISTS (SELECT 1 FROM cohorts WHERE id = NEW.subject_id))
+				BEGIN
+					SELECT RAISE(ABORT, 'app grant subject does not exist');
+				END`,
+				`CREATE TRIGGER app_grants_validate_subject_update
+				BEFORE UPDATE OF subject_type, subject_id ON app_grants
+				WHEN (NEW.subject_type = 'user' AND NOT EXISTS (SELECT 1 FROM users WHERE id = NEW.subject_id))
+					OR (NEW.subject_type = 'cohort' AND NOT EXISTS (SELECT 1 FROM cohorts WHERE id = NEW.subject_id))
+				BEGIN
+					SELECT RAISE(ABORT, 'app grant subject does not exist');
+				END`,
+				`CREATE TRIGGER app_grants_delete_user_subject
+				AFTER DELETE ON users
+				BEGIN
+					DELETE FROM app_grants WHERE subject_type = 'user' AND subject_id = OLD.id;
+				END`,
+				`CREATE TRIGGER app_grants_delete_cohort_subject
+				AFTER DELETE ON cohorts
+				BEGIN
+					DELETE FROM app_grants WHERE subject_type = 'cohort' AND subject_id = OLD.id;
+				END`,
 			}
 			for _, statement := range statements {
 				if _, err := tx.ExecContext(context.Background(), statement); err != nil {

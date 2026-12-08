@@ -23,6 +23,7 @@
 
 {{define "client-item"}}<li id="app-{{.App.ID}}">
   <strong>{{.App.Name}}</strong> · <code>{{.App.ID}}</code> · {{if .App.Confidential}}confidential{{else}}public{{end}} · {{if .App.Disabled}}disabled{{else}}active{{end}}
+  · <a href="/admin/clients/{{.App.ID}}/access">Access</a>
   {{if .App.HomeURL}}<p>Home URL: <a href="{{.App.HomeURL}}">{{.App.HomeURL}}</a></p>{{end}}
   {{if .App.Description}}<p>{{.App.Description}}</p>{{end}}
   <ul>{{range .App.RedirectURIs}}<li><code>{{.}}</code></li>{{end}}</ul>

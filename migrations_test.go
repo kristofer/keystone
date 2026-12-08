@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -50,9 +51,13 @@ func TestOpenStoreMigratesLegacyDatabase(t *testing.T) {
 	assertColumn(t, store.db, "clients", "home_url")
 	assertColumn(t, store.db, "clients", "description")
 	assertColumn(t, store.db, "clients", "disabled_at")
+	assertColumn(t, store.db, "app_grants", "client_id")
+	assertColumn(t, store.db, "app_grants", "subject_type")
+	assertColumn(t, store.db, "app_grants", "subject_id")
 	assertColumn(t, store.db, "audit_log", "at")
 	assertColumn(t, store.db, "audit_log", "detail")
 	assertTable(t, store.db, "audit_log")
+	assertTable(t, store.db, "app_grants")
 
 	var status string
 	var lastLogin sql.NullInt64
@@ -144,6 +149,88 @@ func TestAuditLogPreservesEventsWhenActorIsDeleted(t *testing.T) {
 		at != 123 || detail != "account disabled by admin" {
 		t.Fatalf("audit row after actor deletion = %v/%q/%q/%q/%d/%q",
 			actorID, action, targetType, targetID, at, detail)
+	}
+}
+
+func TestAppGrantsEnforceValidSubjectsAndCascadeDeletion(t *testing.T) {
+	_, store, _ := newTestServer(t)
+	user := mustUser(t, store, "grant-user@example.com", false)
+	if _, err := store.db.Exec(`INSERT INTO orgs (id, slug, name, created_at)
+		VALUES (1, 'grant-org', 'Grant Org', 100)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO cohorts (id, org_id, slug, name, created_at)
+		VALUES (1, 1, 'grant-cohort', 'Grant Cohort', 100)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO clients (id, name, redirect_uris, created_at)
+		VALUES ('grant-app', 'Grant App', 'https://example.com/callback', 100)`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, invalidGrant := range []struct {
+		clientID    string
+		subjectType string
+		subjectID   int64
+	}{
+		{"grant-app", "group", 1},
+		{"grant-app", "user", 999},
+		{"grant-app", "cohort", 999},
+		{"missing-app", "user", user.ID},
+	} {
+		_, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, ?, ?)`,
+			invalidGrant.clientID, invalidGrant.subjectType, invalidGrant.subjectID)
+		if err == nil {
+			t.Errorf("insert invalid app grant (%q, %q, %d) succeeded", invalidGrant.clientID,
+				invalidGrant.subjectType, invalidGrant.subjectID)
+		}
+	}
+
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id)
+		VALUES ('grant-app', 'user', ?)`, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id)
+		VALUES ('grant-app', 'user', ?)`, user.ID); err == nil {
+		t.Fatal("duplicate app grant succeeded")
+	}
+	if _, err := store.db.Exec(`UPDATE app_grants SET subject_id = 999 WHERE client_id = 'grant-app'`); err == nil {
+		t.Fatal("update to nonexistent app grant subject succeeded")
+	}
+	if _, err := store.db.Exec(`DELETE FROM users WHERE id = ?`, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM app_grants`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("app grant count after deleting its user = %d, want 0", count)
+	}
+	if _, err := store.db.Exec(`INSERT INTO users (id, email, name, password_hash, super_admin, created_at)
+		VALUES (?, 'reused@example.com', 'Reused User', 'hash', 0, 101)`, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	allowed, reason, err := checkAppAccess(store.db, user.ID, "grant-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed || !strings.Contains(reason, "No access grant") {
+		t.Fatalf("reused user id access = %t, %q; want denied for missing grant", allowed, reason)
+	}
+
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id)
+		VALUES ('grant-app', 'cohort', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`DELETE FROM cohorts WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM app_grants`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("app grant count after deleting its cohort = %d, want 0", count)
 	}
 }
 

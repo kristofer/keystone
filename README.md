@@ -76,6 +76,13 @@ Discovery: `GET /.well-known/openid-configuration`
   `client_secret_basic` or `client_secret_post`. *Public* clients (SPAs,
   native apps) have no secret and must use PKCE.
 - Redirect URIs must match exactly and use `https` (or `http` on localhost).
+- User access is denied by default. A super admin can grant an app to
+  individual people or cohorts on its Access page; members of archived
+  cohorts retain access. Super admins can enter enabled apps without a grant.
+  Refresh and introspection recheck access, so removing a grant or membership
+  takes effect without waiting for a refresh token to expire. Existing apps
+  also require grants after upgrading. The profile-completion check is not yet
+  enforced; GitHub account linking is planned for a later phase.
 - **Scopes**: `openid`, `profile` (`name`, `preferred_username`), `email`,
   `cohorts` (`cohorts` and `super_admin` claims), `offline_access` (refresh
   token, rotated on every use).

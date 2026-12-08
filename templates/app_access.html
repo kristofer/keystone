@@ -1,0 +1,51 @@
+{{define "content"}}
+<p><a href="/admin/clients">Back to apps and settings</a></p>
+{{template "access" .Data}}
+{{end}}
+
+{{define "access"}}
+<div id="app-access">
+  <h2>{{.App.Name}} access</h2>
+  <p>{{.Eligible}} can sign in</p>
+  <h3>Grants</h3>
+  <ul>
+    {{range .Grants}}<li>{{.Label}}{{if .Archived}} (archived){{end}} · {{.Type}}
+      <form method="post" action="/admin/clients/{{$.App.ID}}/access/revoke" hx-post="/admin/clients/{{$.App.ID}}/access/revoke" hx-target="#app-access" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="subject_type" value="{{.Type}}">
+        <input type="hidden" name="subject_id" value="{{.ID}}">
+        <button type="submit">Revoke access</button>
+      </form>
+    </li>{{else}}<li>No grants yet.</li>{{end}}
+  </ul>
+  <h3>Grant cohort access</h3>
+  <form method="post" action="/admin/clients/{{.App.ID}}/access/grants" hx-post="/admin/clients/{{.App.ID}}/access/grants" hx-target="#app-access" hx-swap="outerHTML" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="subject_type" value="cohort">
+    <label>Cohort <select name="subject_id" required>
+      <option value="">Select a cohort</option>
+      {{range .Cohorts}}<option value="{{.ID}}">{{.Label}}{{if .Archived}} (archived){{end}}</option>{{end}}
+    </select></label>
+    <button type="submit">Grant cohort access</button>
+  </form>
+  <h3>Grant person access</h3>
+  <form method="post" action="/admin/clients/{{.App.ID}}/access/grants" hx-post="/admin/clients/{{.App.ID}}/access/grants" hx-target="#app-access" hx-swap="outerHTML" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="subject_type" value="user">
+    <label>Person <select name="subject_id" required>
+      <option value="">Select a person</option>
+      {{range .Users}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+    </select></label>
+    <button type="submit">Grant person access</button>
+  </form>
+  <h3>Check a person</h3>
+  <form method="post" action="/admin/clients/{{.App.ID}}/access/check" hx-post="/admin/clients/{{.App.ID}}/access/check" hx-target="#access-check" hx-swap="innerHTML" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Email <input type="email" name="email" required></label>
+    <button type="submit">Check access</button>
+  </form>
+  <div id="access-check">{{with .Check}}{{template "check-result" .}}{{end}}</div>
+</div>
+{{end}}
+
+{{define "check-result"}}<p role="status">{{if .Allowed}}Yes{{else}}No{{end}}: {{.Email}} — {{.Reason}}</p>{{end}}

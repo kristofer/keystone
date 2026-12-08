@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -121,7 +122,16 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.Form
 	client, err := s.store.appByID(q.Get("client_id"))
-	if err != nil || client.Disabled {
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Unknown client_id.")
+		return
+	}
+	if client.Disabled {
+		if user, _, ok := s.currentSession(r); ok {
+			if auditErr := s.auditAppAccessRefusal(&user.ID, client.ID, "application is disabled"); auditErr != nil {
+				log.Printf("audit disabled application authorization refusal: %v", auditErr)
+			}
+		}
 		s.renderError(w, r, http.StatusBadRequest, "Unknown client_id.")
 		return
 	}
@@ -133,7 +143,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	redirectURI := client.RedirectURIs[idx]
 	state := q.Get("state")
-	reply := func(params url.Values) {
+	callbackURL := func(params url.Values) string {
 		u, _ := url.Parse(redirectURI)
 		rq := u.Query()
 		for k, v := range params {
@@ -143,7 +153,10 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			rq.Set("state", state)
 		}
 		u.RawQuery = rq.Encode()
-		http.Redirect(w, r, u.String(), http.StatusFound)
+		return u.String()
+	}
+	reply := func(params url.Values) {
+		http.Redirect(w, r, callbackURL(params), http.StatusFound)
 	}
 	fail := func(code, desc string) {
 		reply(url.Values{"error": {code}, "error_description": {desc}})
@@ -188,6 +201,29 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}
+	allowed, reason, accessErr := checkAppAccess(s.store.db, u.ID, client.ID)
+	if accessErr != nil || !allowed {
+		if accessErr != nil {
+			log.Printf("check application access: %v", accessErr)
+			reason = "Unable to verify application access."
+		}
+		if auditErr := s.auditAppAccessRefusal(&u.ID, client.ID, reason); auditErr != nil {
+			log.Printf("audit application access refusal: %v", auditErr)
+			s.renderError(w, r, http.StatusInternalServerError, "Could not verify application access.")
+			return
+		}
+		s.render(w, http.StatusForbidden, "no_access.html", pageData{
+			Title: "Access not granted", User: &u, CSRF: sess.CSRF,
+			Data: struct {
+				AppName string
+				Reason  string
+				BackURL string
+			}{AppName: client.Name, Reason: reason, BackURL: callbackURL(url.Values{
+				"error": {"access_denied"}, "error_description": {"The user is not authorized to access this application."},
+			})},
+		})
+		return
+	}
 	now := time.Now()
 	code, err := s.store.createAuthCode(AuthCode{
 		ClientID: client.ID, UserID: u.ID, RedirectURI: redirectURI, Scope: scope, Nonce: nonce,
@@ -199,6 +235,10 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(url.Values{"code": {code}})
+}
+
+func (s *Server) auditAppAccessRefusal(actor *int64, clientID, reason string) error {
+	return s.store.RecordAuditWithDetail(actor, "app_access_denied", "client", clientID, reason)
 }
 
 // authenticateClient supports client_secret_basic, client_secret_post and
@@ -228,6 +268,12 @@ func (s *Server) authenticateClient(w http.ResponseWriter, r *http.Request) (Cli
 	app, err := s.store.appByID(id)
 	client := app.Client
 	ok = err == nil && !app.Disabled
+	if err == nil && app.Disabled && app.Confidential() &&
+		subtle.ConstantTimeCompare([]byte(hashToken(secret)), []byte(app.SecretHash)) == 1 {
+		if auditErr := s.auditAppAccessRefusal(nil, app.ID, "application is disabled"); auditErr != nil {
+			log.Printf("audit disabled application client-auth refusal: %v", auditErr)
+		}
+	}
 	if ok && client.Confidential() {
 		ok = subtle.ConstantTimeCompare([]byte(hashToken(secret)), []byte(client.SecretHash)) == 1
 	} else if ok && secret != "" {
@@ -411,16 +457,39 @@ func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := r.PostForm.Get("token")
-	t, err := s.store.LookupToken(raw, "access")
-	if errors.Is(err, ErrNotFound) {
-		t, err = s.store.LookupToken(raw, "refresh")
-		if err == nil && t.ClientID != client.ID {
-			err = ErrNotFound // refresh tokens are only visible to their owner
-		}
+	t, err := s.introspectionToken(raw)
+	if err == nil && t.Kind == "refresh" && t.ClientID != client.ID {
+		err = ErrNotFound // refresh tokens are only visible to their owner
 	}
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) {
 			log.Printf("introspect: %v", err)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	denied, reason := false, ""
+	if t.UserID != 0 {
+		allowed, message, accessErr := checkAppAccess(s.store.db, t.UserID, t.ClientID)
+		denied, reason = !allowed, message
+		if accessErr != nil {
+			log.Printf("check application access during introspection: %v", accessErr)
+			denied, reason = true, "Unable to verify application access."
+		}
+	} else {
+		var disabled bool
+		if err := s.store.db.QueryRow(`SELECT disabled_at IS NOT NULL FROM clients WHERE id = ?`, t.ClientID).Scan(&disabled); err != nil {
+			log.Printf("check service-token client during introspection: %v", err)
+			denied, reason = true, "Unable to verify application status."
+		} else if disabled {
+			denied, reason = true, "This application is disabled."
+		}
+	}
+	if denied {
+		if auditErr := s.auditAppAccessRefusal(nil, t.ClientID, reason); auditErr != nil {
+			log.Printf("audit application access refusal during introspection: %v", auditErr)
+			oauthError(w, http.StatusInternalServerError, "server_error", "could not record access refusal")
+			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"active": false})
 		return
@@ -438,4 +507,18 @@ func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 		resp["sub"] = t.ClientID
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// introspectionToken loads a still-live token without filtering disabled
+// clients or users, so those access refusals can be audited below. The public
+// introspection result remains inactive in either case.
+func (s *Server) introspectionToken(raw string) (Token, error) {
+	var t Token
+	var uid sql.NullInt64
+	err := s.store.db.QueryRow(`SELECT kind, client_id, user_id, scope, auth_time, issued_at, expires_at
+		FROM tokens WHERE token_hash = ? AND kind IN ('access', 'refresh') AND expires_at > ?`,
+		hashToken(raw), s.store.now().Unix()).
+		Scan(&t.Kind, &t.ClientID, &uid, &t.Scope, &t.AuthTime, &t.IssuedAt, &t.ExpiresAt)
+	t.UserID = uid.Int64
+	return t, notFound(err)
 }
