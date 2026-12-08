@@ -1,11 +1,11 @@
 # keystone
 
-A simple identity provider for CodeHavn projects.
+A simple identity provider for applications.
 
 Keystone is an OAuth 2.0 authorization server with an OpenID Connect identity
-layer. CodeHavn applications use it to authenticate students, cohort admins,
-super admins and services, and receive an ID token describing who the user is
-and which cohorts they belong to.
+layer. Applications use it to authenticate users, cohort admins, super admins
+and services, and receive an ID token describing who the user is and which
+cohorts they belong to.
 
 ## Model
 
@@ -55,7 +55,7 @@ docker run -d -p 8080:8080 -v keystone-data:/data \
 ```
 
 Set `KEYSTONE_ISSUER` to the public URL clients use (for example
-`https://id.codehavn.dev` behind a TLS-terminating proxy). The admin variables
+`https://id.twinarrows.ai` behind a TLS-terminating proxy). The admin variables
 are only read when no super admin exists, so they can be removed after the
 first start. `docker compose down -v` deletes the data volume.
 
@@ -86,13 +86,13 @@ Example `cohorts` claim:
 
 ```json
 "cohorts": [
-  {"org": "codehavn", "cohort": "java-2026", "name": "Java 2026", "role": "student"},
-  {"org": "codehavn", "cohort": "go-2026", "name": "Go 2026", "role": "admin"}
+  {"org": "example-org", "cohort": "java-2026", "name": "Java 2026", "role": "student"},
+  {"org": "example-org", "cohort": "go-2026", "name": "Go 2026", "role": "admin"}
 ],
 "super_admin": false
 ```
 
-Keystone serves first-party CodeHavn apps, so it does not show a consent
+Keystone serves first-party applications, so it does not show a consent
 screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated
 logout, dynamic client registration, signing key rotation, login rate limiting,
 and email verification.

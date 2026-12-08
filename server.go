@@ -38,7 +38,7 @@ type Server struct {
 	handler http.Handler
 }
 
-// NewServer wires routes for an issuer such as "https://id.codehavn.dev".
+// NewServer wires routes for an issuer such as "https://id.twinarrows.ai".
 func NewServer(store *Store, issuer string) (*Server, error) {
 	issuer = strings.TrimRight(issuer, "/")
 	u, err := url.Parse(issuer)
@@ -95,8 +95,21 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /admin/orgs/{id}/cohorts", s.requireSuperAdmin(s.handleCreateCohort))
 	m.HandleFunc("GET /admin/users", s.requireSuperAdmin(s.handleUsers))
 	m.HandleFunc("POST /admin/users", s.requireSuperAdmin(s.handleCreateUser))
-	m.HandleFunc("GET /admin/clients", s.requireSuperAdmin(s.handleClients))
-	m.HandleFunc("POST /admin/clients", s.requireSuperAdmin(s.handleCreateClient))
+	m.HandleFunc("GET /admin/users/{id}", s.requireSuperAdmin(s.handleUser))
+	m.HandleFunc("POST /admin/users/{id}/edit", s.requireSuperAdmin(s.handleUpdateUser))
+	m.HandleFunc("POST /admin/users/{id}/disable", s.requireSuperAdmin(s.handleDisableUser))
+	m.HandleFunc("POST /admin/users/{id}/enable", s.requireSuperAdmin(s.handleEnableUser))
+	m.HandleFunc("POST /admin/users/{id}/delete", s.requireSuperAdmin(s.handleDeleteUser))
+	m.HandleFunc("GET /admin/clients", s.requireSuperAdmin(s.handleApps))
+	m.HandleFunc("POST /admin/clients", s.requireSuperAdmin(s.handleCreateApp))
+	m.HandleFunc("POST /admin/clients/{id}", s.requireSuperAdmin(s.handleUpdateApp))
+	m.HandleFunc("GET /admin/orgs/{id}/settings", s.requireSuperAdmin(s.handleOrgSettings))
+	m.HandleFunc("POST /admin/orgs/{id}/settings", s.requireSuperAdmin(s.handleUpdateOrg))
+	m.HandleFunc("GET /admin/cohorts/{id}/settings", s.requireSuperAdmin(s.handleCohortSettings))
+	m.HandleFunc("POST /admin/cohorts/{id}/settings", s.requireSuperAdmin(s.handleUpdateCohort))
+	m.HandleFunc("POST /admin/cohorts/{id}/archive", s.requireSuperAdmin(s.handleArchiveCohort))
+	m.HandleFunc("POST /admin/cohorts/{id}/unarchive", s.requireSuperAdmin(s.handleUnarchiveCohort))
+	m.HandleFunc("GET /admin/activity", s.requireSuperAdmin(s.handleActivity))
 
 	m.HandleFunc("GET /cohorts/{id}", s.requireLogin(s.handleCohort))
 	m.HandleFunc("POST /cohorts/{id}/members", s.requireLogin(s.handleAddMember))

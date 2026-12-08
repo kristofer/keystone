@@ -35,8 +35,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.store.DeleteSession(c.Value)
 	}
-	raw, _, err := s.store.CreateSession(u.ID, sessionTTL)
+	raw, _, err := s.store.CreateLoginSession(u, sessionTTL)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			s.render(w, http.StatusUnauthorized, "login.html", pageData{
+				Title: "Sign in", Error: "Invalid email or password.",
+				Data: map[string]string{"Next": next, "Email": email},
+			})
+			return
+		}
 		status, msg := userMessage(err)
 		s.renderError(w, r, status, msg)
 		return
@@ -139,7 +146,7 @@ func (s *Server) handleOrgs(w http.ResponseWriter, r *http.Request, u User, sess
 }
 
 func (s *Server) handleCreateOrg(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	org, err := s.store.CreateOrg(r.PostFormValue("slug"), r.PostFormValue("name"))
+	org, err := s.store.CreateOrgWithAudit(u.ID, r.PostFormValue("slug"), r.PostFormValue("name"))
 	s.formResult(w, r, err, func(status int, msg string) { s.showOrgs(w, status, u, sess, msg) },
 		"orgs.html", "org-item", org, "/admin/orgs")
 }
@@ -175,7 +182,7 @@ func (s *Server) handleCreateCohort(w http.ResponseWriter, r *http.Request, u Us
 		s.renderError(w, r, http.StatusNotFound, "Organization not found.")
 		return
 	}
-	c, err := s.store.CreateCohort(id, r.PostFormValue("slug"), r.PostFormValue("name"))
+	c, err := s.store.CreateCohortWithAudit(u.ID, id, r.PostFormValue("slug"), r.PostFormValue("name"))
 	if errors.Is(err, ErrNotFound) {
 		s.renderError(w, r, http.StatusNotFound, "Organization not found.")
 		return
@@ -201,47 +208,10 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, u User, ses
 }
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	nu, err := s.store.CreateUser(r.PostFormValue("email"), r.PostFormValue("name"), r.PostFormValue("password"),
+	nu, err := s.store.CreateUserWithAudit(u.ID, r.PostFormValue("email"), r.PostFormValue("name"), r.PostFormValue("password"),
 		r.PostFormValue("super_admin") == "on")
 	s.formResult(w, r, err, func(status int, msg string) { s.showUsers(w, status, u, sess, msg) },
 		"users.html", "user-item", nu, "/admin/users")
-}
-
-// ---- super admin: OAuth clients ----
-
-func (s *Server) showClients(w http.ResponseWriter, status int, u User, sess Session, errMsg string, created map[string]any) {
-	clients, err := s.store.ListClients()
-	if err != nil {
-		status, errMsg = userMessage(err)
-	}
-	p := newPage("OAuth clients", u, sess, map[string]any{"Clients": clients, "Created": created})
-	p.Error = errMsg
-	s.render(w, status, "clients.html", p)
-}
-
-func (s *Server) handleClients(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	s.showClients(w, http.StatusOK, u, sess, "", nil)
-}
-
-func (s *Server) handleCreateClient(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	c, secret, err := s.store.CreateClient(r.PostFormValue("name"), r.PostFormValue("redirect_uris"),
-		r.PostFormValue("type") != "public")
-	if err != nil {
-		status, msg := userMessage(err)
-		if isHTMX(r) {
-			s.htmxError(w, status, msg)
-			return
-		}
-		s.showClients(w, status, u, sess, msg, nil)
-		return
-	}
-	// The secret is shown exactly once, so render instead of redirecting.
-	created := map[string]any{"Client": c, "Secret": secret}
-	if isHTMX(r) {
-		s.execute(w, http.StatusOK, "clients.html", "client-created", created)
-		return
-	}
-	s.showClients(w, http.StatusCreated, u, sess, "", created)
 }
 
 // ---- cohort administration (super admins and cohort admins) ----
@@ -321,18 +291,22 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request, u User,
 	role := r.PostFormValue("role")
 	err := validRole(role)
 	var member User
+	memberCreated := false
 	if err == nil {
 		member, err = s.store.UserByEmail(r.PostFormValue("email"))
 		if errors.Is(err, ErrNotFound) {
 			if r.PostFormValue("name") == "" && r.PostFormValue("password") == "" {
 				err = invalid("no account exists for that email; enter a name and initial password to create one")
 			} else {
-				member, err = s.store.CreateUser(r.PostFormValue("email"), r.PostFormValue("name"), r.PostFormValue("password"), false)
+				member, err = s.store.CreateUserAndMemberWithAudit(u.ID, r.PostFormValue("email"),
+					r.PostFormValue("name"), r.PostFormValue("password"), false, c.ID, role, c.Name)
+				memberCreated = err == nil
 			}
 		}
 	}
-	if err == nil {
-		err = s.store.SetMember(c.ID, member.ID, role)
+	if err == nil && !memberCreated {
+		detail := member.Name + " <" + member.Email + "> set to " + role + " in " + c.Name
+		err = s.store.SetMemberWithAudit(u.ID, c.ID, member.ID, role, detail)
 	}
 	s.membersResult(w, r, c, u, sess, err)
 }
@@ -345,7 +319,12 @@ func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request, u Us
 	uid, ok := pathID(r, "uid")
 	var err error = ErrNotFound
 	if ok {
-		err = s.store.RemoveMember(c.ID, uid)
+		member, memberErr := s.store.UserByID(uid)
+		detail := "User removed from " + c.Name
+		if memberErr == nil {
+			detail = member.Name + " <" + member.Email + "> removed from " + c.Name
+		}
+		err = s.store.RemoveMemberWithAudit(u.ID, c.ID, uid, detail)
 	}
 	s.membersResult(w, r, c, u, sess, err)
 }
