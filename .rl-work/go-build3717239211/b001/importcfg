@@ -1,0 +1,7 @@
+# import config
+packagefile os=/home/runner/.cache/go-build/5a/5a246b9127afff806a8e5390948a0a9e6c936ee6c728621dd483c2868abef61e-d
+packagefile reflect=/home/runner/.cache/go-build/d2/d269c5ccb88872b0bda2cb31e83dce052801ed14e03c6d10b71f3a29aa8dc871-d
+packagefile testing=/home/runner/.cache/go-build/69/696593f4c962837f3c36b0754f253285057c51a491177113f17a0110d1607aa7-d
+packagefile testing/internal/testdeps=/home/runner/.cache/go-build/a3/a3fe6438b594cdea0d07431512f6249d26a021df1d0ec7083c7a131bb2d5f86c-d
+packagefile runtime=/home/runner/.cache/go-build/b6/b6d38a328b9ec8b05c8afdc89fce2d47dec6316cd12ab065c45aed6388eb363d-d
+packagefile github.com/kristofer/keystone=/home/runner/work/keystone/keystone/.rl-work/go-build3717239211/b125/_pkg_.a

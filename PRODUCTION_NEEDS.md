@@ -24,6 +24,9 @@ These are operational tasks to complete and verify outside the repository.
 
 - Configure `KEYSTONE_ISSUER` to the public HTTPS URL and terminate TLS at a
   trusted proxy. Ensure the proxy and deployment expose only intended ports.
+- Verify rate-limit behavior with the actual proxy topology. If Keystone sees
+  only the proxy's address, users share the per-IP limit; do not rely on
+  untrusted forwarding headers to distinguish clients.
 - Persist `/data`, protect the SQLite database and signing key, and regularly
   test backups and restoration. Plan schema upgrades and a rollback procedure
   before deployment.

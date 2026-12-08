@@ -98,7 +98,7 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"claims_supported": []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "azp",
-			"name", "preferred_username", "email", "cohorts", "super_admin"},
+			"name", "preferred_username", "email", "email_verified", "cohorts", "super_admin"},
 	})
 }
 
@@ -199,6 +199,10 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		}
 		next := "/authorize?" + q.Encode()
 		http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
+		return
+	}
+	if u.ForcePasswordChange {
+		http.Redirect(w, r, "/account/password", http.StatusFound)
 		return
 	}
 	allowed, reason, accessErr := checkAppAccess(s.store.db, u.ID, client.ID)
@@ -375,6 +379,7 @@ func (s *Server) userClaims(u User, scope string) (map[string]any, error) {
 	}
 	if hasScope(scope, "email") {
 		c["email"] = u.Email
+		c["email_verified"] = u.EmailVerifiedAt != nil
 	}
 	if hasScope(scope, "cohorts") {
 		ms, err := s.store.Memberships(u.ID)

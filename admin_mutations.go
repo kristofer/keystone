@@ -109,6 +109,100 @@ func (s *Store) CreateUserAndMemberWithAudit(actor int64, email, name, password 
 	return user, nil
 }
 
+func (s *Store) createInvitedUserWithAudit(actor int64, email, name string, superAdmin bool) (User, error) {
+	email, err := normalizeEmail(email)
+	if err != nil {
+		return User{}, err
+	}
+	name, err = validName(name)
+	if err != nil {
+		return User{}, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO users (email, name, password_hash, super_admin, created_at, status, login_history_known)
+		VALUES (?, ?, '', ?, ?, 'invited', 1)`, email, name, superAdmin, s.now().Unix())
+	if isUnique(err) {
+		return User{}, ErrConflict
+	}
+	if err != nil {
+		return User{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return User{}, err
+	}
+	u := User{ID: id, Email: email, Name: name, SuperAdmin: superAdmin, Status: "invited", LoginHistoryKnown: true}
+	if err := recordAuditWithDetailAt(tx, &actor, "user_invited", "user", strconv.FormatInt(id, 10),
+		name+" <"+email+">", s.now().Unix()); err != nil {
+		return User{}, err
+	}
+	u.outboxID, err = queueEmailTx(tx, s.now(), id, email, "invite", "", "", "")
+	if err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+
+func (s *Store) createInvitedMemberWithAudit(actor int64, email, name string, cohortID int64, role, cohortName string) (User, error) {
+	email, err := normalizeEmail(email)
+	if err != nil {
+		return User{}, err
+	}
+	name, err = validName(name)
+	if err != nil {
+		return User{}, err
+	}
+	if err := validRole(role); err != nil {
+		return User{}, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO users (email, name, password_hash, super_admin, created_at, status, login_history_known)
+		VALUES (?, ?, '', 0, ?, 'invited', 1)`, email, name, s.now().Unix())
+	if isUnique(err) {
+		return User{}, ErrConflict
+	}
+	if err != nil {
+		return User{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return User{}, err
+	}
+	u := User{ID: id, Email: email, Name: name, Status: "invited", LoginHistoryKnown: true}
+	at := s.now().Unix()
+	if err := recordAuditWithDetailAt(tx, &actor, "user_invited", "user", strconv.FormatInt(id, 10),
+		name+" <"+email+">", at); err != nil {
+		return User{}, err
+	}
+	if _, _, err := setMemberTx(tx, cohortID, id, role); err != nil {
+		return User{}, err
+	}
+	detail := name + " <" + email + "> added to " + cohortName + " as " + role
+	if err := recordAuditWithDetailAt(tx, &actor, "cohort_member_added", "cohort_member",
+		strconv.FormatInt(cohortID, 10)+":"+strconv.FormatInt(id, 10), detail, at); err != nil {
+		return User{}, err
+	}
+	u.outboxID, err = queueEmailTx(tx, s.now(), id, email, "invite", "", "", "")
+	if err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+
 func (s *Store) createOrgTransaction(actor *int64, slug, name string) (Org, error) {
 	slug = strings.TrimSpace(slug)
 	if err := validSlug(slug); err != nil {

@@ -56,8 +56,12 @@ func TestOpenStoreMigratesLegacyDatabase(t *testing.T) {
 	assertColumn(t, store.db, "app_grants", "subject_id")
 	assertColumn(t, store.db, "audit_log", "at")
 	assertColumn(t, store.db, "audit_log", "detail")
+	assertColumn(t, store.db, "users", "email_verified_at")
+	assertColumn(t, store.db, "users", "force_password_change")
 	assertTable(t, store.db, "audit_log")
 	assertTable(t, store.db, "app_grants")
+	assertTable(t, store.db, "email_tokens")
+	assertTable(t, store.db, "email_outbox")
 
 	var status string
 	var lastLogin sql.NullInt64

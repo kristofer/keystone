@@ -1,0 +1,22 @@
+{{define "content"}}
+<section id="email-settings">
+  <p>SMTP status: <strong>{{if .Data.Configured}}configured{{else}}not configured{{end}}</strong></p>
+  <p>From: {{.Data.From}}</p>
+  <form method="post" action="/admin/settings/email/test" hx-post="/admin/settings/email/test" hx-target="#email-settings" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Send test email to my account</button>
+  </form>
+  <h2>Recent outbox</h2>
+  {{if .Data.Messages}}
+  <table><thead><tr><th>Recipient</th><th>Template</th><th>Status</th><th>Error</th><th>Created</th><th></th></tr></thead><tbody>
+  {{range .Data.Messages}}<tr><td>{{.To}}</td><td>{{.Template}}</td><td>{{.Status}}</td><td>{{.Error}}</td><td>{{.Created}}</td><td>
+    {{if ne .Status "sent"}}<form method="post" action="/admin/settings/email/outbox/{{.ID}}/resend"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Resend</button></form>{{end}}
+  </td></tr>{{end}}
+  </tbody></table>
+  {{else}}<p>No email has been queued.</p>{{end}}
+</section>
+{{end}}
+
+{{define "email-settings"}}
+<section id="email-settings"><p>Test email queued. Check the outbox for its delivery status.</p></section>
+{{end}}

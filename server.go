@@ -3,15 +3,19 @@ package main
 import (
 	"bytes"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,7 +24,7 @@ var assets embed.FS
 
 const (
 	sessionCookie   = "keystone_session"
-	sessionTTL      = 12 * time.Hour
+	sessionTTL      = 7 * 24 * time.Hour
 	authCodeTTL     = 5 * time.Minute
 	accessTokenTTL  = time.Hour
 	refreshTokenTTL = 30 * 24 * time.Hour
@@ -29,13 +33,19 @@ const (
 
 // Server is the Keystone HTTP application: OIDC provider plus admin UI.
 type Server struct {
-	store   *Store
-	issuer  string
-	key     *rsa.PrivateKey
-	kid     string
-	pages   map[string]*template.Template
-	secure  bool
-	handler http.Handler
+	store       *Store
+	issuer      string
+	key         *rsa.PrivateKey
+	kid         string
+	pages       map[string]*template.Template
+	secure      bool
+	handler     http.Handler
+	smtp        smtpConfig
+	mailJobs    chan int64
+	mailMu      sync.Mutex
+	mailIDs     map[int64]bool
+	mailOnce    sync.Once
+	rateLimiter *RateLimiter
 }
 
 // NewServer wires routes for an issuer such as "https://id.twinarrows.ai".
@@ -49,7 +59,9 @@ func NewServer(store *Store, issuer string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{store: store, issuer: issuer, key: key, kid: kid, secure: u.Scheme == "https", pages: map[string]*template.Template{}}
+	s := &Server{store: store, issuer: issuer, key: key, kid: kid, secure: u.Scheme == "https",
+		pages: map[string]*template.Template{}, smtp: smtpConfigFromEnv(),
+		mailJobs: make(chan int64, 64), mailIDs: map[int64]bool{}, rateLimiter: NewRateLimiter()}
 	pages, err := fs.Glob(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -69,6 +81,35 @@ func NewServer(store *Store, issuer string) (*Server, error) {
 	return s, nil
 }
 
+// allowBrowserAttempt responds with an error before any authentication or
+// email side effects. Invalid accounts still consume an IP budget.
+func (s *Server) allowBrowserAttempt(w http.ResponseWriter, r *http.Request, kind RateLimitKind, email, page, title string, data map[string]string) bool {
+	account := strings.TrimSpace(email)
+	if account == "" || len(account) > 320 {
+		account = fmt.Sprintf("\x00%x", sha256.Sum256([]byte(strings.ToLower(account))))
+	}
+	allowed, retry := s.rateLimiter.Allow(kind, r.RemoteAddr, account)
+	if allowed {
+		return true
+	}
+	status, message := http.StatusBadRequest, "Invalid request."
+	if retry > 0 {
+		status, message = http.StatusTooManyRequests, "Too many attempts. Please try again later."
+		seconds := int64((retry-1)/time.Second) + 1
+		w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+	}
+	if isHTMX(r) {
+		s.htmxError(w, status, message)
+	} else {
+		s.render(w, status, page, pageData{Title: title, Error: message, Data: data})
+	}
+	return false
+}
+
+func (s *Server) startEmailDeliveryWorker() {
+	s.mailOnce.Do(func() { go s.emailDeliveryWorker() })
+}
+
 func (s *Server) routes() {
 	m := http.NewServeMux()
 	static, _ := fs.Sub(assets, "static")
@@ -85,9 +126,14 @@ func (s *Server) routes() {
 	// Browser UI
 	m.HandleFunc("GET /login", s.handleLoginForm)
 	m.HandleFunc("POST /login", s.handleLogin)
+	m.HandleFunc("GET /forgot-password", s.handleForgotPasswordForm)
+	m.HandleFunc("POST /forgot-password", s.handleForgotPassword)
+	m.HandleFunc("GET /set-password", s.handleSetPasswordForm)
+	m.HandleFunc("POST /set-password", s.handleSetPassword)
 	m.HandleFunc("POST /logout", s.requireLogin(s.handleLogout))
 	m.HandleFunc("GET /{$}", s.requireLogin(s.handleDashboard))
 	m.HandleFunc("POST /account/password", s.requireLogin(s.handleChangePassword))
+	m.HandleFunc("GET /account/password", s.requireLogin(s.handlePasswordForm))
 
 	m.HandleFunc("GET /admin/orgs", s.requireSuperAdmin(s.handleOrgs))
 	m.HandleFunc("POST /admin/orgs", s.requireSuperAdmin(s.handleCreateOrg))
@@ -95,6 +141,12 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /admin/orgs/{id}/cohorts", s.requireSuperAdmin(s.handleCreateCohort))
 	m.HandleFunc("GET /admin/users", s.requireSuperAdmin(s.handleUsers))
 	m.HandleFunc("POST /admin/users", s.requireSuperAdmin(s.handleCreateUser))
+	m.HandleFunc("POST /admin/users/{id}/invite", s.requireSuperAdmin(s.handleResendInvite))
+	m.HandleFunc("POST /admin/users/{id}/reset", s.requireSuperAdmin(s.handleAdminReset))
+	m.HandleFunc("POST /admin/users/{id}/temporary-password", s.requireSuperAdmin(s.handleTemporaryPassword))
+	m.HandleFunc("GET /admin/settings/email", s.requireSuperAdmin(s.handleEmailSettings))
+	m.HandleFunc("POST /admin/settings/email/test", s.requireSuperAdmin(s.handleSendTestEmail))
+	m.HandleFunc("POST /admin/settings/email/outbox/{id}/resend", s.requireSuperAdmin(s.handleResendOutbox))
 	m.HandleFunc("GET /admin/users/{id}", s.requireSuperAdmin(s.handleUser))
 	m.HandleFunc("POST /admin/users/{id}/edit", s.requireSuperAdmin(s.handleUpdateUser))
 	m.HandleFunc("POST /admin/users/{id}/disable", s.requireSuperAdmin(s.handleDisableUser))
@@ -187,6 +239,15 @@ func (s *Server) requireLogin(h authedHandler) http.HandlerFunc {
 				return
 			}
 			http.Redirect(w, r, target, http.StatusSeeOther)
+			return
+		}
+		if u.ForcePasswordChange && r.URL.Path != "/account/password" && !(r.URL.Path == "/logout" && r.Method == http.MethodPost) {
+			if isHTMX(r) {
+				w.Header().Set("HX-Redirect", "/account/password")
+				w.WriteHeader(http.StatusUnauthorized)
+			} else {
+				http.Redirect(w, r, "/account/password", http.StatusSeeOther)
+			}
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

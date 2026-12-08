@@ -30,12 +30,28 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
 | `-db` / `KEYSTONE_DB`                   | `keystone.db`           | SQLite database file                      |
 | `-issuer` / `KEYSTONE_ISSUER`           | `http://localhost:8080` | Public base URL (use `https` in production) |
 | `KEYSTONE_ADMIN_EMAIL`, `KEYSTONE_ADMIN_PASSWORD`, `KEYSTONE_ADMIN_NAME` | — | Create the first super admin if none exists |
+| `KEYSTONE_SMTP_HOST` | — | SMTP server hostname |
+| `KEYSTONE_SMTP_PORT` | `587` | SMTP port: 587 (STARTTLS) or 465 (implicit TLS) |
+| `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD` | — | SMTP credentials |
+| `KEYSTONE_MAIL_FROM` | — | Sender address, e.g. `Keystone <noreply@example.com>` |
 
 Sign in at `/login`, then use **Organizations**, **Users** and **Clients** to
 set things up. Cohort admins manage members from the dashboard.
 
 Run Keystone behind TLS in production. With an `https` issuer the session cookie
 is marked `Secure`.
+
+Login and forgot-password attempts are limited independently per IP and per
+account, including successful attempts. Login allows 20 attempts per IP and 5
+per account in 15 minutes; forgot-password allows 10 per IP and 3 per account
+in one hour. Windows begin with the first attempt. Limit responses use HTTP 429
+and `Retry-After`. Counters are bounded, held in memory per server instance, and
+reset on restart; instances do not share counters. When the counter capacity is
+full, new keys are denied until space expires.
+
+IP limits use the direct connection's `RemoteAddr`, never `X-Forwarded-For` or
+other proxy headers. Behind a reverse proxy, all users may therefore share the
+proxy's IP limit; configure appropriate rate limiting at the trusted edge.
 
 ### Docker
 
@@ -58,6 +74,13 @@ Set `KEYSTONE_ISSUER` to the public URL clients use (for example
 `https://id.twinarrows.ai` behind a TLS-terminating proxy). The admin variables
 are only read when no super admin exists, so they can be removed after the
 first start. `docker compose down -v` deletes the data volume.
+
+Configure all SMTP variables to enable account invitations, password resets,
+and test mail from **Email settings**. Messages are recorded in the SQLite
+outbox before delivery; failed messages can be retried from that page. SMTP
+connections require TLS (STARTTLS on port 587 or implicit TLS on port 465).
+Without SMTP configuration, invite/reset messages remain visible as failed in
+the outbox. Sessions last seven days.
 
 ## OpenID Connect
 
@@ -101,8 +124,8 @@ Example `cohorts` claim:
 
 Keystone serves first-party applications, so it does not show a consent
 screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated
-logout, dynamic client registration, signing key rotation, login rate limiting,
-and email verification.
+logout, dynamic client registration, signing key rotation, and profile
+completion/GitHub account linking.
 
 ## Billboard example client
 

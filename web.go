@@ -21,6 +21,9 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.PostFormValue("next"))
 	email := r.PostFormValue("email")
+	if !s.allowBrowserAttempt(w, r, LoginRateLimit, email, "login.html", "Sign in", map[string]string{"Next": next, "Email": email}) {
+		return
+	}
 	u, err := s.store.Authenticate(email, r.PostFormValue("password"))
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) {
@@ -49,6 +52,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSessionCookie(w, raw, int(sessionTTL.Seconds()))
+	if u.ForcePasswordChange {
+		http.Redirect(w, r, "/account/password", http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
@@ -103,6 +110,14 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	s.dashboard(w, http.StatusOK, u, sess, "", "Password changed.")
+}
+
+func (s *Server) handlePasswordForm(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	p := newPage("Change password", u, sess, nil)
+	if u.ForcePasswordChange {
+		p.Flash = "Your temporary password must be changed before continuing."
+	}
+	s.render(w, http.StatusOK, "password.html", p)
 }
 
 // formResult finishes a create/update form: HTMX requests get a fragment,
@@ -208,8 +223,18 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, u User, ses
 }
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	nu, err := s.store.CreateUserWithAudit(u.ID, r.PostFormValue("email"), r.PostFormValue("name"), r.PostFormValue("password"),
-		r.PostFormValue("super_admin") == "on")
+	err := error(nil)
+	if r.PostFormValue("password") != "" {
+		err = invalid("new users set their own password from the email invitation")
+	}
+	var nu User
+	if err == nil {
+		nu, err = s.store.createInvitedUserWithAudit(u.ID, r.PostFormValue("email"), r.PostFormValue("name"),
+			r.PostFormValue("super_admin") == "on")
+	}
+	if err == nil {
+		s.dispatchOutbox(nu.outboxID)
+	}
 	s.formResult(w, r, err, func(status int, msg string) { s.showUsers(w, status, u, sess, msg) },
 		"users.html", "user-item", nu, "/admin/users")
 }
@@ -295,12 +320,17 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request, u User,
 	if err == nil {
 		member, err = s.store.UserByEmail(r.PostFormValue("email"))
 		if errors.Is(err, ErrNotFound) {
-			if r.PostFormValue("name") == "" && r.PostFormValue("password") == "" {
-				err = invalid("no account exists for that email; enter a name and initial password to create one")
+			if r.PostFormValue("name") == "" {
+				err = invalid("no account exists for that email; enter a name to send an invite")
+			} else if r.PostFormValue("password") != "" {
+				err = invalid("new members set their own password from the email invitation")
 			} else {
-				member, err = s.store.CreateUserAndMemberWithAudit(u.ID, r.PostFormValue("email"),
-					r.PostFormValue("name"), r.PostFormValue("password"), false, c.ID, role, c.Name)
+				member, err = s.store.createInvitedMemberWithAudit(u.ID, r.PostFormValue("email"),
+					r.PostFormValue("name"), c.ID, role, c.Name)
 				memberCreated = err == nil
+				if err == nil {
+					s.dispatchOutbox(member.outboxID)
+				}
 			}
 		}
 	}
