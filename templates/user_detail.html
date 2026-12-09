@@ -13,6 +13,7 @@
   <p>Last sign-in: {{.LastLogin}}</p>
   <p>Email: {{if .User.EmailVerifiedAt}}Verified{{else}}Not verified{{end}}</p>
   {{if not .User.EmailVerifiedAt}}
+  <p>Verify this address out of band first. Applications will be told the email is verified.</p>
   <form method="post" action="/admin/users/{{.User.ID}}/verify-email" hx-post="/admin/users/{{.User.ID}}/verify-email" hx-target="#user-details" hx-swap="outerHTML">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="email" value="{{.User.Email}}">

@@ -28,6 +28,7 @@
 {{define "members"}}
 {{$cohortID := .Cohort.ID}}
 <h2>Members</h2>
+{{if not .Archived}}<p>Verify an email address out of band before marking it verified. Applications will be told the email is verified.</p>{{end}}
 <section aria-label="Cohort readiness">
   {{if .Members}}
   <progress value="{{.Accepted}}" max="{{len .Members}}"></progress>

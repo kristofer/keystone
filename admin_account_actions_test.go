@@ -136,6 +136,10 @@ func TestAdminVerifyUserEmail(t *testing.T) {
 	if err != nil || invite.EmailVerifiedAt == nil || invite.Status != "invited" {
 		t.Fatalf("verified invite: %+v %v", invite, err)
 	}
+	claims, err := srv.userClaims(invite, "openid email")
+	if err != nil || claims["email_verified"] != true {
+		t.Fatalf("verified email claim: %v %v", claims, err)
+	}
 	orgPath := fmt.Sprintf("%s/members/%d/verify-email", base, student.ID)
 	if w := do(t, srv, request{method: "POST", path: orgPath, cookie: orgCookie, htmx: true, form: url.Values{"csrf": {orgCSRF}, "email": {student.Email}}}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Verified") {
 		t.Fatalf("org admin HTMX verification: %d %s", w.Code, w.Body)
@@ -147,5 +151,21 @@ func TestAdminVerifyUserEmail(t *testing.T) {
 	var audits int
 	if err := store.db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action = 'user_email_verified'`).Scan(&audits); err != nil || audits != 3 {
 		t.Fatalf("verification audits: %d %v", audits, err)
+	}
+	if _, err := store.db.Exec(`UPDATE cohorts SET archived_at = ? WHERE id = ?`, time.Now().Unix(), cohort.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := do(t, srv, request{method: "POST", path: path, cookie: adminCookie, htmx: true, form: form}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("archived cohort verification: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, srv, request{method: "GET", path: base, cookie: adminCookie}); strings.Contains(w.Body.String(), "Mark email verified") {
+		t.Fatalf("archived roster offers verification: %s", w.Body)
+	}
+	if err := store.updateManagedUser(root.ID, invite.ID, "changed@example.com", invite.Name); err != nil {
+		t.Fatal(err)
+	}
+	invite, err = store.UserByID(invite.ID)
+	if err != nil || invite.EmailVerifiedAt != nil {
+		t.Fatalf("email change did not clear verification: %+v %v", invite, err)
 	}
 }
