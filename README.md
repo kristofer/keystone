@@ -118,6 +118,19 @@ account without a password leaves the person needing a reset link to get back
 in. Starts are limited to 30 per IP address per 15 minutes, and each attempt is
 bound to the starting browser by a short-lived cookie.
 
+**Public sign-up.** An organization can let anyone create an account (used for
+public learners in the `public-learners` organization). On the organization's
+settings page, choose a **sign-up cohort**; sign-up is off until one is chosen.
+The public link is `<issuer>/signup/<org-slug>`, and
+`?client_id=<app id>` names the app to return to. Signing up creates an invited
+account in that cohort (as a student) and sends the normal invite email, so the
+person confirms their address and then sets a password or continues with GitHub.
+Grant apps to the sign-up cohort as usual. After activation the dashboard shows
+a one-time "Continue to <app>" link to that app's home URL. The page always
+answers "Check your email", whether or not the address already has an account;
+an invited address gets a fresh invite and an existing account is left alone.
+Sign-up is limited to 10 attempts per IP address and 3 per email per hour.
+
 ## OpenID Connect
 
 Discovery: `GET /.well-known/openid-configuration`
@@ -199,7 +212,7 @@ touched, so changes can be applied idempotently:
 
 | `type` | Actions | Fields |
 | --- | --- | --- |
-| `person` | `user_created`, `user_invited`, `user_updated`, `user_disabled`, `user_enabled`, `user_deleted`, `user_email_verified`, `profile_updated`, `github_connected`, `github_disconnected`, `user_super_admin_added`, `user_super_admin_removed` | `sub`, `person` |
+| `person` | `user_created`, `user_invited`, `user_signed_up`, `user_updated`, `user_disabled`, `user_enabled`, `user_deleted`, `user_email_verified`, `profile_updated`, `github_connected`, `github_disconnected`, `user_super_admin_added`, `user_super_admin_removed` | `sub`, `person` |
 | `membership` | `cohort_member_added`, `cohort_member_removed`, `cohort_member_role_changed` | `sub`, `cohort`, `member` (person plus `role`) |
 | `cohort` | `cohort_created`, `cohort_updated`, `cohort_archived`, `cohort_unarchived` | `cohort`, `cohort_state` |
 | `org_admin` | `org_admin_added`, `org_admin_removed` | `sub`, `org`, `person` (its `org_admin_of` is current) |

@@ -15,6 +15,7 @@ const (
 	LoginRateLimit RateLimitKind = iota
 	ForgotPasswordRateLimit
 	GitHubStartRateLimit // limited per IP only; callers pass a fixed account
+	SignupRateLimit
 )
 
 type rateLimitPolicy struct {
@@ -30,6 +31,8 @@ func rateLimitPolicyFor(kind RateLimitKind) (rateLimitPolicy, bool) {
 		return rateLimitPolicy{10, 3, time.Hour}, true
 	case GitHubStartRateLimit:
 		return rateLimitPolicy{30, 1 << 30, 15 * time.Minute}, true
+	case SignupRateLimit:
+		return rateLimitPolicy{10, 3, time.Hour}, true
 	default:
 		return rateLimitPolicy{}, false
 	}

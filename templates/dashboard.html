@@ -1,5 +1,6 @@
 {{define "content"}}
 <p>Signed in as <strong>{{.User.Name}}</strong> ({{.User.Email}}){{if .User.SuperAdmin}} · <span class="badge">super admin</span>{{end}}</p>
+{{with .Data.Continue}}<p class="flash" role="status">Your account is ready. <a href="{{.HomeURL}}">Continue to {{.Name}}</a></p>{{end}}
 <h2>My apps</h2>
 {{with .Data.Apps}}<ul>{{range .}}<li class="card">{{if .HomeURL}}<a href="{{.HomeURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Description}}<p>{{.}}</p>{{end}}</li>{{end}}</ul>{{else}}<p>No apps available yet.</p>{{end}}
 <h2>Profile</h2>
