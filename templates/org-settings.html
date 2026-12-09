@@ -13,4 +13,34 @@
 </form>
 <h2>Archived cohorts</h2>
 {{with .Archived}}<ul>{{range .}}<li><a href="/admin/cohorts/{{.ID}}/settings">{{.Name}}</a> <code>{{.Slug}}</code></li>{{end}}</ul>{{else}}<p>No archived cohorts.</p>{{end}}
+<section aria-labelledby="org-admins-heading">
+  <h2 id="org-admins-heading">Organization administrators</h2>
+  {{with .Admins}}
+  <ul>
+    {{range .}}
+    <li>
+      <a href="/admin/users/{{.ID}}">{{.Name}}</a> &lt;{{.Email}}&gt;
+      <form method="post" action="/admin/orgs/{{$.Org.ID}}/admins/{{.ID}}/remove"
+        hx-post="/admin/orgs/{{$.Org.ID}}/admins/{{.ID}}/remove" hx-target="#org-settings" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit">Remove administrator</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p>No organization administrators.</p>{{end}}
+  {{if .AvailableAdmins}}
+  <form method="post" action="/admin/orgs/{{.Org.ID}}/admins"
+    hx-post="/admin/orgs/{{.Org.ID}}/admins" hx-target="#org-settings" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Person
+      <select name="email" required>
+        <option value="">Choose a person</option>
+        {{range .AvailableAdmins}}<option value="{{.Email}}">{{.Name}} &lt;{{.Email}}&gt; ({{.Status}})</option>{{end}}
+      </select>
+    </label>
+    <button type="submit">Add administrator</button>
+  </form>
+  {{else}}<p>Every existing person is already an administrator.</p>{{end}}
+</section>
 {{end}}

@@ -98,7 +98,7 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"claims_supported": []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "azp",
-			"name", "preferred_username", "email", "email_verified", "cohorts", "super_admin"},
+			"name", "preferred_username", "github", "email", "email_verified", "cohorts", "orgs", "super_admin"},
 	})
 }
 
@@ -206,6 +206,14 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed, reason, accessErr := checkAppAccess(s.store.db, u.ID, client.ID)
+	if accessErr == nil && !allowed && reason == incompleteProfileReason {
+		if hasScope(q.Get("prompt"), "none") {
+			fail("interaction_required", "profile completion is required")
+			return
+		}
+		http.Redirect(w, r, "/profile?next="+url.QueryEscape("/authorize?"+q.Encode()), http.StatusFound)
+		return
+	}
 	if accessErr != nil || !allowed {
 		if accessErr != nil {
 			log.Printf("check application access: %v", accessErr)
@@ -364,10 +372,11 @@ func (s *Server) issueUserTokens(w http.ResponseWriter, client Client, grant exc
 
 // CohortClaim describes one cohort membership in ID tokens and userinfo.
 type CohortClaim struct {
-	Org    string `json:"org"`
-	Cohort string `json:"cohort"`
-	Name   string `json:"name"`
-	Role   string `json:"role"`
+	Org      string `json:"org"`
+	Cohort   string `json:"cohort"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	Archived bool   `json:"archived,omitempty"`
 }
 
 // userClaims returns the standard and Keystone claims released for scope.
@@ -376,6 +385,7 @@ func (s *Server) userClaims(u User, scope string) (map[string]any, error) {
 	if hasScope(scope, "profile") {
 		c["name"] = u.Name
 		c["preferred_username"] = u.Email
+		c["github"] = u.GitHub
 	}
 	if hasScope(scope, "email") {
 		c["email"] = u.Email
@@ -388,9 +398,14 @@ func (s *Server) userClaims(u User, scope string) (map[string]any, error) {
 		}
 		cohorts := []CohortClaim{}
 		for _, m := range ms {
-			cohorts = append(cohorts, CohortClaim{Org: m.OrgSlug, Cohort: m.Slug, Name: m.Name, Role: m.Role})
+			cohorts = append(cohorts, CohortClaim{Org: m.OrgSlug, Cohort: m.Slug, Name: m.Name, Role: m.Role, Archived: m.Archived})
 		}
 		c["cohorts"] = cohorts
+		orgs, err := s.store.OrgAdminClaims(u.ID)
+		if err != nil {
+			return nil, err
+		}
+		c["orgs"] = orgs
 		c["super_admin"] = u.SuperAdmin
 	}
 	return c, nil
@@ -430,6 +445,11 @@ func (s *Server) handleUserinfo(w http.ResponseWriter, r *http.Request) {
 	}
 	if t.UserID == 0 || !hasScope(t.Scope, "openid") {
 		unauthorized("insufficient_scope", "the openid scope is required", http.StatusForbidden)
+		return
+	}
+	allowed, _, err := checkAppAccess(s.store.db, t.UserID, t.ClientID)
+	if err != nil || !allowed {
+		unauthorized("invalid_token", "access is no longer permitted", http.StatusUnauthorized)
 		return
 	}
 	u, err := s.store.UserByID(t.UserID)

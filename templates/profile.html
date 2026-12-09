@@ -1,0 +1,13 @@
+{{define "content"}}
+<p>Course apps use your GitHub account to find your repositories.</p>
+<form method="post" action="/profile">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="next" value="{{.Data.Next}}">
+  <label>Name <input name="name" value="{{.User.Name}}" required maxlength="200"></label>
+  <button type="submit">Save name</button>
+{{if .User.GitHub}}<p>Connected to GitHub as {{.User.GitHub}}.</p>{{else}}<p>Connect GitHub to complete your profile.</p>{{end}}
+{{if .Data.Configured}}
+  <button type="submit" formaction="/github/connect">{{if .User.GitHub}}Reconnect{{else}}Connect{{end}} GitHub</button>
+{{else}}<p>GitHub connection is not configured. Contact an administrator.</p>{{end}}
+</form>
+{{end}}

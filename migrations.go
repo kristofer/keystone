@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 4
+const currentSchemaVersion = 5
 
 type migrationExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -124,6 +124,37 @@ var schemaMigrations = []struct {
 					created_at INTEGER NOT NULL,
 					sent_at INTEGER
 				)`,
+			}
+			for _, statement := range statements {
+				if _, err := tx.ExecContext(context.Background(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
+	{
+		version: 5,
+		apply: func(tx migrationExecutor) error {
+			statements := []string{
+				`ALTER TABLE users ADD COLUMN github TEXT NOT NULL DEFAULT ''`,
+				`ALTER TABLE users ADD COLUMN github_id INTEGER`,
+				`ALTER TABLE users ADD COLUMN github_epoch INTEGER NOT NULL DEFAULT 0`,
+				`CREATE UNIQUE INDEX users_github ON users(github COLLATE NOCASE) WHERE github != ''`,
+				`CREATE UNIQUE INDEX users_github_id ON users(github_id) WHERE github_id IS NOT NULL`,
+				`CREATE TABLE github_oauth_states (
+					state_hash TEXT PRIMARY KEY,
+					session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+					next TEXT NOT NULL,
+					epoch INTEGER NOT NULL,
+					expires_at INTEGER NOT NULL
+				)`,
+				`CREATE TABLE org_admins (
+					org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+					user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+					PRIMARY KEY(org_id, user_id)
+				)`,
+				`CREATE INDEX org_admins_user ON org_admins(user_id)`,
 			}
 			for _, statement := range statements {
 				if _, err := tx.ExecContext(context.Background(), statement); err != nil {

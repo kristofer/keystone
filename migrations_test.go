@@ -215,6 +215,7 @@ func TestAppGrantsEnforceValidSubjectsAndCascadeDeletion(t *testing.T) {
 		VALUES (?, 'reused@example.com', 'Reused User', 'hash', 0, 101)`, user.ID); err != nil {
 		t.Fatal(err)
 	}
+	mustConnectTestGitHub(t, store, User{ID: user.ID})
 	allowed, reason, err := checkAppAccess(store.db, user.ID, "grant-app")
 	if err != nil {
 		t.Fatal(err)

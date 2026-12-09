@@ -71,6 +71,32 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, u User, se
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
+func (s *Server) handleLogoutEverywhere(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	tx, err := s.store.db.Begin()
+	if err == nil {
+		defer tx.Rollback()
+		for _, table := range []string{"sessions", "tokens", "auth_codes"} {
+			if _, err = tx.Exec(`DELETE FROM `+table+` WHERE user_id = ?`, u.ID); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+	}
+	if err != nil {
+		status, msg := userMessage(err)
+		s.renderError(w, r, status, msg)
+		return
+	}
+	s.setSessionCookie(w, "", -1)
+	if isHTMX(r) {
+		w.Header().Set("HX-Redirect", "/login")
+		return
+	}
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
 // ---- dashboard ----
 
 func (s *Server) dashboard(w http.ResponseWriter, status int, u User, sess Session, errMsg, flash string) {
@@ -78,13 +104,77 @@ func (s *Server) dashboard(w http.ResponseWriter, status int, u User, sess Sessi
 	if err != nil {
 		status, errMsg = userMessage(err)
 	}
-	p := newPage("Dashboard", u, sess, map[string]any{"Memberships": ms})
+	var rosters []membersData
+	seen := map[int64]bool{}
+	for _, m := range ms {
+		if m.Role == RoleAdmin {
+			roster, err := s.members(m.Cohort, sess)
+			if err != nil {
+				status, errMsg = userMessage(err)
+				break
+			}
+			rosters = append(rosters, roster)
+			seen[m.ID] = true
+		}
+	}
+	orgCohorts, err := s.orgAdminCohorts(u.ID)
+	if err != nil {
+		status, errMsg = userMessage(err)
+	} else {
+		for _, c := range orgCohorts {
+			if seen[c.ID] {
+				continue
+			}
+			roster, err := s.members(c, sess)
+			if err != nil {
+				status, errMsg = userMessage(err)
+				break
+			}
+			rosters = append(rosters, roster)
+		}
+	}
+	var available []App
+	apps, err := s.store.listApps()
+	if err != nil {
+		status, errMsg = userMessage(err)
+	} else {
+		for _, app := range apps {
+			allowed, _, err := checkAppAccess(s.store.db, u.ID, app.ID)
+			if err != nil {
+				status, errMsg = userMessage(err)
+				break
+			}
+			if allowed {
+				available = append(available, app)
+			}
+		}
+	}
+	p := newPage("My account", u, sess, map[string]any{"Memberships": ms, "Rosters": rosters, "Apps": available})
 	p.Error, p.Flash = errMsg, flash
 	s.render(w, status, "dashboard.html", p)
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, u User, sess Session) {
 	s.dashboard(w, http.StatusOK, u, sess, "", "")
+}
+
+func (s *Server) orgAdminCohorts(userID int64) ([]Cohort, error) {
+	rows, err := s.store.db.Query(`SELECT `+cohortCols+` FROM cohorts c
+		JOIN orgs o ON o.id = c.org_id JOIN org_admins a ON a.org_id = o.id
+		WHERE a.user_id = ? ORDER BY o.slug, c.slug`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cohorts []Cohort
+	for rows.Next() {
+		c, err := scanCohort(rows)
+		if err != nil {
+			return nil, err
+		}
+		cohorts = append(cohorts, c)
+	}
+	return cohorts, rows.Err()
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u User, sess Session) {
@@ -182,7 +272,11 @@ func (s *Server) showOrg(w http.ResponseWriter, r *http.Request, status int, u U
 	if err != nil {
 		status, errMsg = userMessage(err)
 	}
-	p := newPage(org.Name, u, sess, map[string]any{"Org": org, "Cohorts": cohorts})
+	admins, err := s.store.OrgAdmins(id)
+	if err != nil {
+		status, errMsg = userMessage(err)
+	}
+	p := newPage(org.Name, u, sess, map[string]any{"Org": org, "Cohorts": cohorts, "OrgAdmins": admins, "CSRF": sess.CSRF})
 	p.Error = errMsg
 	s.render(w, status, "org.html", p)
 }
@@ -239,9 +333,9 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, u User
 		"users.html", "user-item", nu, "/admin/users")
 }
 
-// ---- cohort administration (super admins and cohort admins) ----
+// ---- cohort rosters (super admins and instructors) ----
 
-// cohortForAdmin loads the cohort in the path and checks that u may manage it.
+// cohortForAdmin loads the cohort in the path and checks that u may view it.
 func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) (Cohort, bool) {
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -256,9 +350,23 @@ func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) 
 	}
 	if !u.SuperAdmin {
 		role, err := s.store.MemberRole(c.ID, u.ID)
-		if err != nil || role != RoleAdmin {
-			s.renderError(w, r, http.StatusForbidden, "Only cohort admins can manage this cohort.")
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			status, msg := userMessage(err)
+			s.renderError(w, r, status, msg)
 			return Cohort{}, false
+		}
+		if role != RoleAdmin {
+			var orgAdmin bool
+			err = s.store.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM org_admins WHERE org_id = ? AND user_id = ?)`, c.OrgID, u.ID).Scan(&orgAdmin)
+			if err != nil {
+				status, msg := userMessage(err)
+				s.renderError(w, r, status, msg)
+				return Cohort{}, false
+			}
+			if !orgAdmin {
+				s.renderError(w, r, http.StatusForbidden, "Only instructors can view this roster.")
+				return Cohort{}, false
+			}
 		}
 	}
 	return c, true
@@ -268,6 +376,7 @@ type membersData struct {
 	Cohort  Cohort
 	Members []Member
 	CSRF    string
+	CanEdit bool
 }
 
 func (s *Server) members(c Cohort, sess Session) (membersData, error) {
@@ -277,6 +386,7 @@ func (s *Server) members(c Cohort, sess Session) (membersData, error) {
 
 func (s *Server) showCohort(w http.ResponseWriter, status int, c Cohort, u User, sess Session, errMsg string) {
 	md, err := s.members(c, sess)
+	md.CanEdit = u.SuperAdmin
 	if err != nil {
 		status, errMsg = userMessage(err)
 	}
@@ -296,6 +406,7 @@ func (s *Server) handleCohort(w http.ResponseWriter, r *http.Request, u User, se
 func (s *Server) membersResult(w http.ResponseWriter, r *http.Request, c Cohort, u User, sess Session, err error) {
 	if err == nil && isHTMX(r) {
 		md, lerr := s.members(c, sess)
+		md.CanEdit = u.SuperAdmin
 		if lerr == nil {
 			s.execute(w, http.StatusOK, "cohort.html", "members", md)
 			return
@@ -309,6 +420,10 @@ func (s *Server) membersResult(w http.ResponseWriter, r *http.Request, c Cohort,
 // handleAddMember adds an existing user (by email) to the cohort, or creates
 // the account first when a name and initial password are supplied.
 func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	if !u.SuperAdmin {
+		s.renderError(w, r, http.StatusForbidden, "Only super admins can edit rosters.")
+		return
+	}
 	c, ok := s.cohortForAdmin(w, r, u)
 	if !ok {
 		return
@@ -342,6 +457,10 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request, u User,
 }
 
 func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	if !u.SuperAdmin {
+		s.renderError(w, r, http.StatusForbidden, "Only super admins can edit rosters.")
+		return
+	}
 	c, ok := s.cohortForAdmin(w, r, u)
 	if !ok {
 		return

@@ -30,6 +30,7 @@ func auditCount(t *testing.T, store *Store, action, clientID string) int {
 func TestAuthorizeRequiresAppGrantAndPreservesState(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	user := mustUser(t, store, "student@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	callback := testRedirect + "?existing=keep&state=registered"
 	client, _, err := store.CreateClient("Course app", callback, false)
 	if err != nil {
@@ -68,6 +69,7 @@ func TestAuthorizeRequiresAppGrantAndPreservesState(t *testing.T) {
 func TestRefreshDenialConsumesTokenAndAuditsAtomically(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	user := mustUser(t, store, "student@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	client, _, err := store.CreateClient("Course app", testRedirect, false)
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +108,7 @@ func TestRefreshDenialConsumesTokenAndAuditsAtomically(t *testing.T) {
 func TestIntrospectionRequiresAppGrantAndAuditsInactive(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	user := mustUser(t, store, "student@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	client, _, err := store.CreateClient("Course app", testRedirect, false)
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +143,7 @@ func TestIntrospectionRequiresAppGrantAndAuditsInactive(t *testing.T) {
 func TestDisabledAppRefusalsAreAudited(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	user := mustUser(t, store, "student@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	client, clientSecret, err := store.CreateClient("Course app", testRedirect, true)
 	if err != nil {
 		t.Fatal(err)

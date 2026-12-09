@@ -13,6 +13,7 @@ func TestAppAccessManagement(t *testing.T) {
 	root := mustUser(t, store, "root@example.com", true)
 	person := mustUser(t, store, "person@example.com", false)
 	other := mustUser(t, store, "other@example.com", false)
+	mustConnectTestGitHub(t, store, root, person, other)
 	cookie, csrf := login(t, srv, store, root.Email)
 	memberCookie, memberCSRF := login(t, srv, store, person.Email)
 	app, _, err := store.CreateClient("Portal", testRedirect, false)
@@ -167,6 +168,7 @@ func TestAppAccessLiveEligibility(t *testing.T) {
 	root := mustUser(t, store, "root@example.com", true)
 	person := mustUser(t, store, "person@example.com", false)
 	invited := mustUser(t, store, "invited@example.com", false)
+	mustConnectTestGitHub(t, store, root, person, invited)
 	cookie, csrf := login(t, srv, store, root.Email)
 	app, _, err := store.CreateClient("Portal", testRedirect, false)
 	if err != nil {

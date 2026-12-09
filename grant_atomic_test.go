@@ -11,6 +11,7 @@ import (
 func TestGrantIssuanceRollsBackOnFailure(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	user := mustUser(t, store, "grant@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	client, _, err := store.CreateClient("App", testRedirect, false)
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +45,7 @@ func TestRevokedGrantsDoNotSurviveReenable(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	admin := mustUser(t, store, "admin@example.com", true)
 	user := mustUser(t, store, "member@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	client, _, err := store.CreateClient("App", testRedirect, false)
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +93,7 @@ func TestRevokedGrantsDoNotSurviveReenable(t *testing.T) {
 func TestInvalidPKCEConsumesGrant(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	user := mustUser(t, store, "member@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	client, _, err := store.CreateClient("App", testRedirect, false)
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +121,7 @@ func TestGrantExchangeSerializesWithDisable(t *testing.T) {
 				_, store, path := newTestServer(t)
 				admin := mustUser(t, store, "admin@example.com", true)
 				user := mustUser(t, store, "member@example.com", false)
+				mustConnectTestGitHub(t, store, user)
 				client, _, err := store.CreateClient("App", testRedirect, false)
 				if err != nil {
 					t.Fatal(err)
