@@ -1,15 +1,13 @@
 {{define "content"}}
 {{if .Data.PeopleUX}}
-  <h1>People</h1>
   <p><a href="/admin/cohorts">Import CSV</a></p>
   {{template "people-filters" .Data}}
   {{template "people-results" .Data}}
 {{else}}
-  <h1>People</h1>
-  <table>
+  <div class="ta-table-wrap"><table class="ta-table ta-table--hover">
     <thead><tr><th>Name</th><th>Email</th><th>GitHub</th><th>Cohorts</th><th>Status</th><th>Last sign-in</th></tr></thead>
     <tbody id="users">{{range .Data.Users}}{{template "user-item" .}}{{end}}</tbody>
-  </table>
+  </table></div>
 {{end}}
 <h2>Add person</h2>
 <p>New accounts are invited to set their own password. Delivery failures appear in <a href="/admin/settings/email">Email settings</a> and can be resent.</p>
@@ -91,7 +89,7 @@
 {{define "people-results"}}
 <section id="people-results" aria-live="polite">
   <p>{{.Total}} people</p>
-  <table>
+  <div class="ta-table-wrap"><table class="ta-table ta-table--hover">
     <thead><tr>
       {{range .SortLinks}}<th><a href="{{.URL}}">{{.Label}}{{.Arrow}}</a></th>{{end}}
     </tr></thead>
@@ -100,7 +98,7 @@
       <tr><td colspan="6">No people match these filters. Try changing the search or filters, or add a person below.</td></tr>
       {{end}}
     </tbody>
-  </table>
+  </table></div>
 </section>
 {{end}}
 

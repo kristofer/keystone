@@ -13,7 +13,7 @@
   <button type="submit">Filter</button> <a href="/admin/activity">Clear filters</a>
 </form>
 {{if .Data.Events}}
-<table>
+<div class="ta-table-wrap"><table class="ta-table ta-table--hover">
   <thead>
     <tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr>
   </thead>
@@ -28,7 +28,7 @@
     </tr>
     {{end}}
   </tbody>
-</table>
+</table></div>
 {{else}}
 <p>No activity recorded.</p>
 {{end}}

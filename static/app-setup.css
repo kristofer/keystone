@@ -1,5 +1,5 @@
-body:has(#app-setup[data-pending="true"]) > header,
-body.app-setup-pending > header {
+body:has(#app-setup[data-pending="true"]) > :is(header, .ta-skip-link, .ta-deep),
+body.app-setup-pending > :is(header, .ta-skip-link, .ta-deep) {
   display: none;
 }
 
@@ -12,9 +12,9 @@ body.app-setup-pending main > :not(#created) {
   max-width: 48rem;
   margin: 0 auto;
   padding: 1.5rem;
-  background: #fff;
-  border: 1px solid #bbb;
-  border-radius: 0.5rem;
+  background: var(--ta-surface);
+  border: 1px solid var(--ta-line);
+  border-radius: var(--ta-radius-md);
 }
 
 .secret-copy {
@@ -26,5 +26,5 @@ body.app-setup-pending main > :not(#created) {
 .secret-copy input {
   flex: 1;
   min-width: 0;
-  font-family: monospace;
+  font-family: var(--ta-font-mono);
 }

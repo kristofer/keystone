@@ -8,11 +8,11 @@
   </form>
   <h2>Recent outbox</h2>
   {{if .Data.Messages}}
-  <table><thead><tr><th>Recipient</th><th>Template</th><th>Status</th><th>Error</th><th>Created</th><th></th></tr></thead><tbody>
+  <div class="ta-table-wrap"><table class="ta-table ta-table--hover"><thead><tr><th>Recipient</th><th>Template</th><th>Status</th><th>Error</th><th>Created</th><th></th></tr></thead><tbody>
   {{range .Data.Messages}}<tr><td>{{.To}}</td><td>{{.Template}}</td><td>{{.Status}}</td><td>{{.Error}}</td><td>{{.Created}}</td><td>
     {{if ne .Status "sent"}}<form method="post" action="/admin/settings/email/outbox/{{.ID}}/resend"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Resend</button></form>{{end}}
   </td></tr>{{end}}
-  </tbody></table>
+  </tbody></table></div>
   {{else}}<p>No email has been queued.</p>{{end}}
 </section>
 {{end}}

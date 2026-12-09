@@ -53,7 +53,7 @@ func TestCohortRosterPhase5UX(t *testing.T) {
 	cookie, csrf := login(t, srv, store, root.Email)
 	path := fmt.Sprintf("/cohorts/%d", cohort.ID)
 	page := do(t, srv, request{method: "GET", path: path, cookie: cookie})
-	for _, want := range []string{"<table>", student.Email, "Import CSV", "Granted apps", "Last sign-in"} {
+	for _, want := range []string{"<table", student.Email, "Import CSV", "Granted apps", "Last sign-in"} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("cohort page missing %q: %d %s", want, page.Code, page.Body)
 		}
