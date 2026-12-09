@@ -251,7 +251,7 @@ func TestSuperAdminManagesMembers(t *testing.T) {
 	java, _ := store.CreateCohort(org.ID, "java-2026", "Java 2026")
 	other, _ := store.CreateCohort(org.ID, "go-2026", "Go 2026")
 	teacher := mustUser(t, store, "teacher@example.com", false)
-	store.SetMember(java.ID, teacher.ID, RoleAdmin)
+	store.SetMember(java.ID, teacher.ID, RoleInstructor)
 	existing := mustUser(t, store, "ada@example.com", false)
 	store.SetMember(other.ID, existing.ID, RoleStudent)
 

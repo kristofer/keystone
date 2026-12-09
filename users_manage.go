@@ -169,7 +169,7 @@ func (s *Store) verifyUserEmail(actor, id, cohortID int64, email string) error {
 			JOIN cohort_members target ON target.cohort_id = c.id AND target.user_id = ?
 			JOIN users actor ON actor.id = ? AND actor.status = 'active'
 			WHERE c.id = ? AND c.archived_at IS NULL AND
-			(actor.super_admin = 1 OR EXISTS (SELECT 1 FROM cohort_members a WHERE a.cohort_id = c.id AND a.user_id = actor.id AND a.role = 'admin')
+			(actor.super_admin = 1 OR EXISTS (SELECT 1 FROM cohort_members a WHERE a.cohort_id = c.id AND a.user_id = actor.id AND a.role = 'instructor')
 			OR EXISTS (SELECT 1 FROM org_admins a WHERE a.org_id = c.org_id AND a.user_id = actor.id)))`,
 			id, actor, cohortID).Scan(&allowed)
 		if err != nil {

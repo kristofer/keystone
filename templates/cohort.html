@@ -16,7 +16,7 @@
   <div id="member-lookup"><datalist id="member-options"></datalist>
     <details><summary>New account? Enter their name</summary><label>Name <input name="name" maxlength="200"></label></details>
   </div>
-  <label>Role <select name="role"><option value="student">Student</option><option value="admin">Cohort admin</option></select></label>
+  <label>Role <select name="role"><option value="student">Student</option><option value="ta">TA</option><option value="instructor">Instructor</option></select></label>
   <p>New members receive an email invitation to set their own password.</p>
   <p>Invite delivery failures can be reviewed and retried in <a href="/admin/settings/email">Email settings</a>.</p>
   <button type="submit">Add member</button>
@@ -45,7 +45,7 @@
       <option value="remove">Remove</option>
     </select>
   </label>
-  <label>Role <select name="role"><option value="student">Student</option><option value="admin">Cohort admin</option></select></label>
+  <label>Role <select name="role"><option value="student">Student</option><option value="ta">TA</option><option value="instructor">Instructor</option></select></label>
   <label class="check"><input type="checkbox" name="confirm"> I understand selected members may lose this cohort's app access</label>
   <button type="submit">Apply to selected</button>
 </form>
@@ -58,7 +58,7 @@
     <tr>
       {{if and $.CanEdit (not $.Archived)}}<td><input form="bulk-members" type="checkbox" name="member_id" value="{{.ID}}" aria-label="Select {{.Email}}"></td>{{end}}
       <td>{{.Name}}</td><td>{{.Email}} · {{if .EmailVerifiedAt}}Verified{{else}}Not verified
-        {{if not $.Archived}}
+        {{if and $.CanVerify (not $.Archived)}}
         <form method="post" action="/cohorts/{{$cohortID}}/members/{{.ID}}/verify-email" hx-post="/cohorts/{{$cohortID}}/members/{{.ID}}/verify-email" hx-target="#members" class="inline">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="email" value="{{.Email}}">
@@ -73,7 +73,8 @@
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <select name="role" aria-label="Role for {{.Email}}">
             <option value="student" {{if eq .Role "student"}}selected{{end}}>Student</option>
-            <option value="admin" {{if eq .Role "admin"}}selected{{end}}>Cohort admin</option>
+            <option value="ta" {{if eq .Role "ta"}}selected{{end}}>TA</option>
+            <option value="instructor" {{if eq .Role "instructor"}}selected{{end}}>Instructor</option>
           </select>
           <button type="submit">Save</button>
         </form>

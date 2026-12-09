@@ -19,11 +19,16 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Roles a user can hold inside a cohort.
+// Roles a user can hold inside a cohort. Instructors (formerly "admin") and
+// TAs can view their cohort's roster; only super admins edit rosters.
 const (
-	RoleStudent = "student"
-	RoleAdmin   = "admin"
+	RoleStudent    = "student"
+	RoleTA         = "ta"
+	RoleInstructor = "instructor"
 )
+
+// cohortStaffRole reports whether role may view the cohort roster.
+func cohortStaffRole(role string) bool { return role == RoleInstructor || role == RoleTA }
 
 var (
 	ErrNotFound = errors.New("not found")
@@ -423,8 +428,8 @@ type Membership struct {
 }
 
 func validRole(role string) error {
-	if role != RoleStudent && role != RoleAdmin {
-		return invalid("role must be %q or %q", RoleStudent, RoleAdmin)
+	if role != RoleStudent && role != RoleTA && role != RoleInstructor {
+		return invalid("role must be %q, %q or %q", RoleStudent, RoleTA, RoleInstructor)
 	}
 	return nil
 }

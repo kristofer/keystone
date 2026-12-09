@@ -21,7 +21,7 @@ func TestCohortAdminRosterIsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetMember(cohort.ID, admin.ID, RoleAdmin); err != nil {
+	if err := store.SetMember(cohort.ID, admin.ID, RoleInstructor); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetMember(cohort.ID, student.ID, RoleStudent); err != nil {
@@ -35,7 +35,7 @@ func TestCohortAdminRosterIsReadOnly(t *testing.T) {
 	}
 	for _, htmx := range []bool{false, true} {
 		w = do(t, srv, request{method: "POST", path: path + "/members", cookie: cookie, htmx: htmx,
-			form: url.Values{"csrf": {csrf}, "email": {student.Email}, "role": {RoleAdmin}}})
+			form: url.Values{"csrf": {csrf}, "email": {student.Email}, "role": {RoleInstructor}}})
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("roster update htmx=%v: %d %s", htmx, w.Code, w.Body)
 		}
@@ -76,7 +76,7 @@ func TestOrgAdminCanViewOrgRosters(t *testing.T) {
 		t.Fatalf("org admin roster: %d %s", w.Code, w.Body)
 	}
 	w = do(t, srv, request{method: "POST", path: path + "/members", cookie: cookie,
-		form: url.Values{"csrf": {csrf}, "email": {student.Email}, "role": {RoleAdmin}}})
+		form: url.Values{"csrf": {csrf}, "email": {student.Email}, "role": {RoleInstructor}}})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("org admin roster mutation: %d", w.Code)
 	}
