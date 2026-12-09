@@ -6,6 +6,8 @@ Dec 8, 2026 · Kris
 
 Keystone is the one sign-in and access list for the apps in Kris's portfolio: it says who a person is and which apps they may open. TaskFolio (tasking.zipcode.rocks) is the first app. It moves to Keystone once the access model and admin interface in this spec are built.
 
+> **Superseded in part (Dec 9, 2026).** TaskFolio now lives inside Horizon (`internal/tasking`), and **Horizon is Keystone's first client app**, followed by Scaena. The "TaskFolio migration" section and phase 6 of the build order below no longer apply; see [Horizon-Partnership-Plan.md](Horizon-Partnership-Plan.md). Cohort roles are now `student`, `ta` and `instructor` (this spec's cohort "admin" is the instructor). Where this spec says TaskFolio as an example app, read Horizon.
+
 Keystone already works as an OpenID Connect provider with organizations, cohorts, members and registered apps. What it lacks is any control over who may use which app: today every account can sign in to every app. The admin screens are also too thin to run a real cohort. They have no edit, no disable, no search, no password reset and no bulk import.
 
 | Topic | Decision |
@@ -226,6 +228,8 @@ Students and instructors see only their own account in Keystone. Most of the tim
 Cohort admins no longer manage rosters in Keystone, because super admins run onboarding. Their account page shows a read-only member list for each cohort they teach, so they can check who is enrolled.
 
 ## TaskFolio migration
+
+> **Superseded.** TaskFolio was ported into Horizon rather than moved to Keystone; Horizon signs in through Keystone instead (see [Horizon-Partnership-Plan.md](Horizon-Partnership-Plan.md), Phases 2–3). Kept for history.
 
 TaskFolio switches to Keystone sign-in in one cutover, once its cohorts have accepted their invites. One fix should ship now, independently: TaskFolio's session cookie holds only the user's numeric ID (`session=1`), so anyone can sign in as any user by editing the cookie. Its passwords are also stored in plain text. Replacing the cookie with a random session ID stored on the server closes the first problem today. The second goes away at cutover, when TaskFolio stops holding passwords at all.
 
