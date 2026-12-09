@@ -131,10 +131,12 @@ func (s *Server) routes() {
 	// Browser UI
 	m.HandleFunc("GET /login", s.handleLoginForm)
 	m.HandleFunc("POST /login", s.handleLogin)
+	m.HandleFunc("POST /login/github", s.handleGitHubLoginStart)
 	m.HandleFunc("GET /forgot-password", s.handleForgotPasswordForm)
 	m.HandleFunc("POST /forgot-password", s.handleForgotPassword)
 	m.HandleFunc("GET /set-password", s.handleSetPasswordForm)
 	m.HandleFunc("POST /set-password", s.handleSetPassword)
+	m.HandleFunc("POST /set-password/github", s.handleInviteGitHubStart)
 	m.HandleFunc("POST /logout", s.requireLogin(s.handleLogout))
 	m.HandleFunc("GET /{$}", s.requireLogin(s.handleDashboard))
 	m.HandleFunc("POST /account/password", s.requireLogin(s.handleChangePassword))

@@ -15,13 +15,13 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
-	s.render(w, http.StatusOK, "login.html", pageData{Title: "Sign in", Data: map[string]string{"Next": next}})
+	s.renderLogin(w, http.StatusOK, next, "", "")
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.PostFormValue("next"))
 	email := r.PostFormValue("email")
-	if !s.allowBrowserAttempt(w, r, LoginRateLimit, email, "login.html", "Sign in", map[string]string{"Next": next, "Email": email}) {
+	if !s.allowBrowserAttempt(w, r, LoginRateLimit, email, "login.html", "Sign in", s.loginData(next, email)) {
 		return
 	}
 	u, err := s.store.Authenticate(email, r.PostFormValue("password"))
@@ -29,10 +29,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, ErrNotFound) {
 			log.Printf("login: %v", err)
 		}
-		s.render(w, http.StatusUnauthorized, "login.html", pageData{
-			Title: "Sign in", Error: "Invalid email or password.",
-			Data: map[string]string{"Next": next, "Email": email},
-		})
+		s.renderLogin(w, http.StatusUnauthorized, next, email, "Invalid email or password.")
 		return
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
@@ -41,10 +38,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	raw, _, err := s.store.CreateLoginSession(u, sessionTTL)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			s.render(w, http.StatusUnauthorized, "login.html", pageData{
-				Title: "Sign in", Error: "Invalid email or password.",
-				Data: map[string]string{"Next": next, "Email": email},
-			})
+			s.renderLogin(w, http.StatusUnauthorized, next, email, "Invalid email or password.")
 			return
 		}
 		status, msg := userMessage(err)

@@ -106,6 +106,18 @@ GitHub profile is requested; the access token is not stored. Each GitHub
 account may be connected to only one person. An administrator can disconnect
 an account, requiring the person to connect again before accessing an app.
 
+**Sign in with GitHub.** When GitHub is configured, the sign-in page offers
+"Sign in with GitHub" for people who have connected their GitHub account. The
+account is matched by GitHub's numeric user id, never by login name or email,
+and this never creates an account. An invite link also offers "Continue with
+GitHub": the person skips the password, their GitHub account is connected and
+their email is marked verified (the invite link proved it). Such accounts have
+no password: password sign-in fails with the usual message, and the dashboard
+points them to **Forgot password** to add one. Disconnecting GitHub from an
+account without a password leaves the person needing a reset link to get back
+in. Starts are limited to 30 per IP address per 15 minutes, and each attempt is
+bound to the starting browser by a short-lived cookie.
+
 ## OpenID Connect
 
 Discovery: `GET /.well-known/openid-configuration`

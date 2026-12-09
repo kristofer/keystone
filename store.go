@@ -709,7 +709,7 @@ func (s *Store) ConsumeRefreshToken(raw, clientID string) (Token, error) {
 // PurgeExpired removes expired codes, tokens and sessions.
 func (s *Store) PurgeExpired() error {
 	now := s.now().Unix()
-	for _, table := range []string{"auth_codes", "tokens", "sessions", "email_tokens"} {
+	for _, table := range []string{"auth_codes", "tokens", "sessions", "email_tokens", "github_login_states"} {
 		if _, err := s.db.Exec(`DELETE FROM `+table+` WHERE expires_at <= ?`, now); err != nil {
 			return err
 		}

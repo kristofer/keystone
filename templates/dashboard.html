@@ -19,6 +19,7 @@
 <ul>{{range .Members}}<li>{{.Name}} &lt;{{.Email}}&gt; <span class="badge">{{.Role}}</span></li>{{end}}</ul>
 {{end}}
 
+{{if .User.PasswordHash}}
 <h2>Change password</h2>
 <form method="post" action="/account/password" hx-post="/account/password" hx-target="#password-result" class="card">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -27,6 +28,10 @@
   <button type="submit">Change password</button>
   <p id="password-result" role="status"></p>
 </form>
+{{else}}
+<h2>Password</h2>
+<p>You sign in with GitHub. To add a password as well, use <a href="/forgot-password">Forgot password</a> to get a link by email.</p>
+{{end}}
 <form method="post" action="/account/logout-everywhere">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <button type="submit">Sign out everywhere</button>
