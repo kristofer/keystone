@@ -163,6 +163,37 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials \
   audit log.
 - API scopes are never released through user sign-in.
 
+#### Directory API
+
+Apps that need to know about people before they sign in (for example to
+assign work to a whole cohort) read the directory with a `directory.read`
+service token: `Authorization: Bearer <token>`. Responses are JSON. A missing
+or invalid token returns `401`; a token for another API, without the scope, or
+belonging to a user returns `403`.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/cohorts` | `{cohorts: [{key, org, cohort, name, archived}], cursor}` |
+| `GET /api/v1/cohorts/{org}/{cohort}/members` | `{cohort, members: [{sub, name, email, email_verified, github, status, super_admin, org_admin_of, role}], cursor}` |
+| `GET /api/v1/changes?after=<cursor>&limit=<1-500>` | `{changes: [...], next, has_more}` |
+
+`key` is `org/cohort`; `sub` matches the `sub` claim in tokens. To stay in
+sync, do a full read, keep the `cursor` it returned, then poll
+`/api/v1/changes?after=<cursor>` and store each response's `next`. Each change
+has `cursor`, `at`, `action`, `type` and the **current** state of what it
+touched, so changes can be applied idempotently:
+
+| `type` | Actions | Fields |
+| --- | --- | --- |
+| `person` | `user_created`, `user_invited`, `user_updated`, `user_disabled`, `user_enabled`, `user_deleted`, `user_email_verified`, `profile_updated`, `github_connected`, `github_disconnected`, `user_super_admin_added`, `user_super_admin_removed` | `sub`, `person` |
+| `membership` | `cohort_member_added`, `cohort_member_removed`, `cohort_member_role_changed` | `sub`, `cohort`, `member` (person plus `role`) |
+| `cohort` | `cohort_created`, `cohort_updated`, `cohort_archived`, `cohort_unarchived` | `cohort`, `cohort_state` |
+| `org_admin` | `org_admin_added`, `org_admin_removed` | `sub`, `org`, `person` (its `org_admin_of` is current) |
+
+When the subject no longer exists (a deleted person, a removed membership),
+the change has `"gone": true` and no state field. A deleted person's
+memberships end with them.
+
 Example `cohorts` claim:
 
 ```json
