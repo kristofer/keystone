@@ -1,0 +1,30 @@
+body:has(#app-setup[data-pending="true"]) > header,
+body.app-setup-pending > header {
+  display: none;
+}
+
+body:has(#app-setup[data-pending="true"]) main > :not(#created),
+body.app-setup-pending main > :not(#created) {
+  display: none !important;
+}
+
+#app-setup[data-pending="true"] {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 0.5rem;
+}
+
+.secret-copy {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.secret-copy input {
+  flex: 1;
+  min-width: 0;
+  font-family: monospace;
+}

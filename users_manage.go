@@ -182,12 +182,16 @@ func (s *Store) deleteManagedUser(actor, id int64) error {
 }
 
 type managedUserData struct {
-	User          User
-	CSRF          string
-	LastLogin     string
-	TempPassword  string
-	OrgAdminOf    []Org
-	AvailableOrgs []Org
+	User             User
+	CSRF             string
+	LastLogin        string
+	TempPassword     string
+	OrgAdminOf       []Org
+	AvailableOrgs    []Org
+	Cohorts          []personCohort
+	AvailableCohorts []Cohort
+	Apps             []personAppAccess
+	Activity         []AuditEvent
 }
 
 func (s *Server) managedUser(id int64, sess Session) (managedUserData, error) {
@@ -209,6 +213,11 @@ func (s *Server) managedUser(id int64, sess Session) (managedUserData, error) {
 	if err != nil {
 		return d, err
 	}
+	d.Cohorts, d.Apps, d.Activity, err = s.store.personOverview(id, d.OrgAdminOf)
+	if err != nil {
+		return d, err
+	}
+	d.AvailableCohorts, err = s.store.availablePersonCohorts(id)
 	return d, err
 }
 

@@ -313,7 +313,7 @@ func (s *Server) showUsers(w http.ResponseWriter, status int, u User, sess Sessi
 }
 
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	s.showUsers(w, http.StatusOK, u, sess, "")
+	s.showPeople(w, r, http.StatusOK, u, sess, "")
 }
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, u User, sess Session) {
@@ -373,15 +373,18 @@ func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) 
 }
 
 type membersData struct {
-	Cohort  Cohort
-	Members []Member
-	CSRF    string
-	CanEdit bool
+	Cohort       Cohort
+	Members      []cohortRosterMember
+	CSRF         string
+	CanEdit      bool
+	Archived     bool
+	Accepted     int
+	NotConnected int
+	Apps         []cohortApp
 }
 
 func (s *Server) members(c Cohort, sess Session) (membersData, error) {
-	ms, err := s.store.ListMembers(c.ID)
-	return membersData{Cohort: c, Members: ms, CSRF: sess.CSRF}, err
+	return s.cohortRosterData(c, sess.CSRF)
 }
 
 func (s *Server) showCohort(w http.ResponseWriter, status int, c Cohort, u User, sess Session, errMsg string) {
@@ -428,6 +431,10 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request, u User,
 	if !ok {
 		return
 	}
+	if s.cohortIsArchived(c.ID) {
+		s.membersResult(w, r, c, u, sess, invalid("archived cohorts are read-only"))
+		return
+	}
 	role := r.PostFormValue("role")
 	err := validRole(role)
 	var member User
@@ -463,6 +470,10 @@ func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request, u Us
 	}
 	c, ok := s.cohortForAdmin(w, r, u)
 	if !ok {
+		return
+	}
+	if s.cohortIsArchived(c.ID) {
+		s.membersResult(w, r, c, u, sess, invalid("archived cohorts are read-only"))
 		return
 	}
 	uid, ok := pathID(r, "uid")
