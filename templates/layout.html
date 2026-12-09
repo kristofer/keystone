@@ -14,7 +14,7 @@
   {{with .User}}
   <nav>
     <a href="/">Dashboard</a>
-    {{if .SuperAdmin}}<a href="/admin/orgs">Organizations</a> <a href="/admin/users">Users</a> <a href="/admin/clients">Apps</a> <a href="/admin/activity">Activity</a>{{end}}
+    {{if .SuperAdmin}}<a href="/admin/orgs">Organizations</a> <a href="/admin/users">Users</a> <a href="/admin/clients">Apps</a> <a href="/admin/activity">Activity</a> <a href="/admin/settings/email">Email settings</a>{{end}}
   </nav>
   <form method="post" action="/logout" class="inline">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">

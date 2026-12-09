@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -54,6 +55,30 @@ func recordAuditWithDetailAt(tx *sql.Tx, actorUserID *int64, action, targetType,
 		(actor_user_id, action, target_type, target_id, detail, at) VALUES (?, ?, ?, ?, ?, ?)`,
 		actorUserID, action, targetType, targetID, sanitizeAuditDetail(detail), at)
 	return err
+}
+
+func (s *Store) addUserAudit(actor, userID int64, action string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := recordAudit(tx, &actor, action, "user", strconv.FormatInt(userID, 10)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) addAudit(actor int64, action, targetType, targetID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := recordAudit(tx, &actor, action, targetType, targetID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func sanitizeAuditDetail(detail string) string {

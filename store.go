@@ -207,21 +207,25 @@ func normalizeEmail(email string) (string, error) {
 // ---- users ----
 
 type User struct {
-	ID                int64
-	Email             string
-	Name              string
-	SuperAdmin        bool
-	PasswordHash      string
-	Status            string
-	LastLoginAt       *int64
-	LoginHistoryKnown bool
+	ID                  int64
+	Email               string
+	Name                string
+	SuperAdmin          bool
+	PasswordHash        string
+	Status              string
+	EmailVerifiedAt     *int64
+	ForcePasswordChange bool
+	LastLoginAt         *int64
+	LoginHistoryKnown   bool
+	outboxID            int64
 }
 
-const userCols = `id, email, name, super_admin, password_hash, status, last_login_at, login_history_known`
+const userCols = `id, email, name, super_admin, password_hash, status, email_verified_at, force_password_change, last_login_at, login_history_known`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.SuperAdmin, &u.PasswordHash, &u.Status, &u.LastLoginAt, &u.LoginHistoryKnown)
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.SuperAdmin, &u.PasswordHash, &u.Status,
+		&u.EmailVerifiedAt, &u.ForcePasswordChange, &u.LastLoginAt, &u.LoginHistoryKnown)
 	return u, notFound(err)
 }
 
@@ -272,7 +276,7 @@ func (s *Store) SetPassword(userID int64, password, currentSessionToken string) 
 	}
 	defer tx.Rollback()
 
-	res, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	res, err := tx.Exec(`UPDATE users SET password_hash = ?, force_password_change = 0 WHERE id = ?`, hash, userID)
 	if err != nil {
 		return "", err
 	}
@@ -283,6 +287,10 @@ func (s *Store) SetPassword(userID int64, password, currentSessionToken string) 
 		return "", err
 	}
 	if _, err := tx.Exec(`DELETE FROM auth_codes WHERE user_id = ?`, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(`UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL`,
+		s.now().Unix(), userID); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, userID, hashToken(currentSessionToken)); err != nil {
@@ -311,6 +319,10 @@ func (s *Store) Authenticate(email, password string) (User, error) {
 		return User{}, ErrNotFound
 	} else if err != nil {
 		return User{}, err
+	}
+	if !strings.HasPrefix(u.PasswordHash, "pbkdf2-sha256$") {
+		checkPassword(dummyPasswordHash(), password)
+		return User{}, ErrNotFound
 	}
 	if !checkPassword(u.PasswordHash, password) || u.Status != "active" {
 		return User{}, ErrNotFound
@@ -687,7 +699,7 @@ func (s *Store) ConsumeRefreshToken(raw, clientID string) (Token, error) {
 // PurgeExpired removes expired codes, tokens and sessions.
 func (s *Store) PurgeExpired() error {
 	now := s.now().Unix()
-	for _, table := range []string{"auth_codes", "tokens", "sessions"} {
+	for _, table := range []string{"auth_codes", "tokens", "sessions", "email_tokens"} {
 		if _, err := s.db.Exec(`DELETE FROM `+table+` WHERE expires_at <= ?`, now); err != nil {
 			return err
 		}

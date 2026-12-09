@@ -51,7 +51,12 @@ func (s *Store) updateManagedUser(actor, id int64, email, name string) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE users SET email = ?, name = ? WHERE id = ?`, email, name, id)
+	var oldEmail string
+	if err := tx.QueryRow(`SELECT email FROM users WHERE id = ?`, id).Scan(&oldEmail); err != nil {
+		return notFound(err)
+	}
+	res, err := tx.Exec(`UPDATE users SET email = ?, name = ?,
+		email_verified_at = CASE WHEN email != ? THEN NULL ELSE email_verified_at END WHERE id = ?`, email, name, email, id)
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -60,6 +65,11 @@ func (s *Store) updateManagedUser(actor, id int64, email, name string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
+	}
+	if oldEmail != email {
+		if _, err := tx.Exec(`UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL`, s.now().Unix(), id); err != nil {
+			return err
+		}
 	}
 	if err := recordAudit(tx, &actor, "user_updated", "user", strconv.FormatInt(id, 10)); err != nil {
 		return err
@@ -100,8 +110,47 @@ func (s *Store) setUserDisabled(actor, id int64, disabled bool) error {
 				return err
 			}
 		}
+		if _, err := tx.Exec(`UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL`, s.now().Unix(), id); err != nil {
+			return err
+		}
 	}
 	if err := recordAudit(tx, &actor, action, "user", strconv.FormatInt(id, 10)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) setTemporaryPassword(actor, id int64, password string) error {
+	hash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE users SET password_hash = ?, status = 'active', force_password_change = 1
+		WHERE id = ? AND status != 'disabled'`, hash, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var exists int
+		if err := tx.QueryRow(`SELECT 1 FROM users WHERE id = ?`, id).Scan(&exists); err != nil {
+			return notFound(err)
+		}
+		return invalid("disabled users cannot be assigned a temporary password")
+	}
+	for _, table := range []string{"sessions", "tokens", "auth_codes"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE user_id = ?`, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL`, s.now().Unix(), id); err != nil {
+		return err
+	}
+	if err := recordAudit(tx, &actor, "user_temporary_password_set", "user", strconv.FormatInt(id, 10)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -133,9 +182,10 @@ func (s *Store) deleteManagedUser(actor, id int64) error {
 }
 
 type managedUserData struct {
-	User      User
-	CSRF      string
-	LastLogin string
+	User         User
+	CSRF         string
+	LastLogin    string
+	TempPassword string
 }
 
 func (s *Server) managedUser(id int64, sess Session) (managedUserData, error) {

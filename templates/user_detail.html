@@ -4,8 +4,24 @@
 
 {{define "user-details"}}
 <section id="user-details">
+  {{if .TempPassword}}<p class="flash" role="status">Temporary password (shown once): <code>{{.TempPassword}}</code></p>{{end}}
   <p>Status: <strong>{{.User.Status}}</strong></p>
   <p>Last sign-in: {{.LastLogin}}</p>
+  {{if eq .User.Status "invited"}}
+  <form method="post" action="/admin/users/{{.User.ID}}/invite" hx-post="/admin/users/{{.User.ID}}/invite" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Resend invite</button>
+  </form>
+  {{else if ne .User.Status "disabled"}}
+  <form method="post" action="/admin/users/{{.User.ID}}/reset" hx-post="/admin/users/{{.User.ID}}/reset" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Send reset email</button>
+  </form>
+  <form method="post" action="/admin/users/{{.User.ID}}/temporary-password" hx-post="/admin/users/{{.User.ID}}/temporary-password" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Set temporary password</button>
+  </form>
+  {{end}}
   <form method="post" action="/admin/users/{{.User.ID}}/edit" hx-post="/admin/users/{{.User.ID}}/edit" hx-target="#user-details" hx-swap="outerHTML" class="card">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label>Name <input name="name" value="{{.User.Name}}" required maxlength="200"></label>

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 3
+const currentSchemaVersion = 4
 
 type migrationExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -90,6 +90,40 @@ var schemaMigrations = []struct {
 				BEGIN
 					DELETE FROM app_grants WHERE subject_type = 'cohort' AND subject_id = OLD.id;
 				END`,
+			}
+			for _, statement := range statements {
+				if _, err := tx.ExecContext(context.Background(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
+	{
+		version: 4,
+		apply: func(tx migrationExecutor) error {
+			statements := []string{
+				`ALTER TABLE users ADD COLUMN email_verified_at INTEGER`,
+				`ALTER TABLE users ADD COLUMN force_password_change INTEGER NOT NULL DEFAULT 0 CHECK (force_password_change IN (0, 1))`,
+				`CREATE TABLE email_tokens (
+					token_hash TEXT PRIMARY KEY,
+					user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+					purpose TEXT NOT NULL CHECK (purpose IN ('invite', 'reset')),
+					expires_at INTEGER NOT NULL,
+					used_at INTEGER
+				)`,
+				`CREATE INDEX email_tokens_user_purpose ON email_tokens(user_id, purpose)`,
+				`CREATE TABLE email_outbox (
+					id INTEGER PRIMARY KEY AUTOINCREMENT,
+					user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+					to_addr TEXT NOT NULL,
+					template TEXT NOT NULL,
+					payload TEXT NOT NULL,
+					status TEXT NOT NULL CHECK (status IN ('pending', 'sent', 'failed')),
+					error TEXT NOT NULL DEFAULT '',
+					created_at INTEGER NOT NULL,
+					sent_at INTEGER
+				)`,
 			}
 			for _, statement := range statements {
 				if _, err := tx.ExecContext(context.Background(), statement); err != nil {

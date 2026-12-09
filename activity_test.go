@@ -93,7 +93,7 @@ func TestAdminMutationsAppearInActivityWithoutSecrets(t *testing.T) {
 	secret := "must-never-appear-in-audit"
 	memberForm := url.Values{
 		"csrf": {csrf}, "email": {"new-member@example.test"}, "name": {"New Member"},
-		"password": {secret}, "role": {RoleStudent},
+		"role": {RoleStudent},
 	}
 	memberPath := "/cohorts/" + strconv.FormatInt(cohorts[0].ID, 10) + "/members"
 	w = do(t, srv, request{method: http.MethodPost, path: memberPath, cookie: cookie, form: memberForm})
@@ -128,7 +128,7 @@ func TestAdminMutationsAppearInActivityWithoutSecrets(t *testing.T) {
 	if page.Code != http.StatusOK {
 		t.Fatalf("activity page: %d %s", page.Code, page.Body)
 	}
-	for _, action := range []string{"org_created", "cohort_created", "user_created", "cohort_member_added", "cohort_member_removed"} {
+	for _, action := range []string{"org_created", "cohort_created", "user_invited", "cohort_member_added", "cohort_member_removed"} {
 		if !strings.Contains(page.Body.String(), action) {
 			t.Errorf("activity page missing %q: %s", action, page.Body)
 		}
@@ -181,7 +181,7 @@ func TestAuditFailureRollsBackAdminMutation(t *testing.T) {
 	}
 	memberForm := url.Values{
 		"csrf": {csrf}, "email": {"rollback@example.test"}, "name": {"Rollback User"},
-		"password": {"password123"}, "role": {RoleStudent},
+		"role": {RoleStudent},
 	}
 	w = do(t, srv, request{method: http.MethodPost, path: "/cohorts/" + strconv.FormatInt(cohort.ID, 10) + "/members",
 		cookie: cookie, form: memberForm})
@@ -199,7 +199,7 @@ func TestAuditFailureRollsBackAdminMutation(t *testing.T) {
 		t.Fatalf("membership persisted despite audit failure: %+v", members)
 	}
 	var count int
-	if err := store.db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action IN ('user_created', 'cohort_member_added')`).Scan(&count); err != nil {
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action IN ('user_invited', 'cohort_member_added')`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {

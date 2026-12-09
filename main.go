@@ -59,6 +59,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("start: %v", err)
 	}
+	srv.startEmailDeliveryWorker()
 	go func() {
 		for range time.Tick(10 * time.Minute) {
 			if err := store.PurgeExpired(); err != nil {
