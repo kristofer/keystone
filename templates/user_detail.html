@@ -11,6 +11,23 @@
   </header>
   {{if .TempPassword}}<p class="flash" role="status">Temporary password (shown once): <code>{{.TempPassword}}</code></p>{{end}}
   <p>Last sign-in: {{.LastLogin}}</p>
+  <p>Email: {{if .User.EmailVerifiedAt}}Verified{{else}}Not verified{{end}}</p>
+  {{if not .User.EmailVerifiedAt}}
+  <form method="post" action="/admin/users/{{.User.ID}}/verify-email" hx-post="/admin/users/{{.User.ID}}/verify-email" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="email" value="{{.User.Email}}">
+    <button type="submit">Mark email verified</button>
+  </form>
+  {{end}}
+  {{if ne .User.Status "disabled"}}
+  <form method="post" action="/admin/users/{{.User.ID}}/password" hx-post="/admin/users/{{.User.ID}}/password" hx-target="#user-details" hx-swap="outerHTML" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <p>Setting a password signs this person out and requires them to change it at their next sign-in.</p>
+    <label>New password <input type="password" name="password" minlength="8" maxlength="1024" autocomplete="new-password" required></label>
+    <label>Confirm password <input type="password" name="confirm_password" minlength="8" maxlength="1024" autocomplete="new-password" required></label>
+    <button type="submit">Set password</button>
+  </form>
+  {{end}}
   {{if .User.GitHub}}
   <form method="post" action="/admin/users/{{.User.ID}}/github/disconnect">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
