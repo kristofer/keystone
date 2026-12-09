@@ -50,8 +50,8 @@
   <button type="submit">Apply to selected</button>
 </form>
 {{end}}
-<div class="table-scroll">
-<table>
+<div class="ta-table-wrap">
+<table class="ta-table ta-table--hover">
   <thead><tr>{{if and .CanEdit (not .Archived)}}<th>Select</th>{{end}}<th>Name</th><th>Email</th><th>GitHub</th><th>Role</th><th>Status</th><th>Last sign-in</th>{{if and .CanEdit (not .Archived)}}<th>Actions</th>{{end}}</tr></thead>
   <tbody>
   {{range .Members}}

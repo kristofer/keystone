@@ -3,28 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":true,"error":true}]}'>
 <title>{{.Title}} · Keystone</title>
+<link rel="stylesheet" href="/static/twai.css">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/htmx.min.js"></script>
 </head>
-<body{{if .CSRF}} hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'{{end}}>
-<header>
-  <a class="brand" href="/">Keystone</a>
-  {{with .User}}
-  <nav>
-    <a href="/">Dashboard</a>
-    {{if .SuperAdmin}}<a href="/admin/users">People</a> <a href="/admin/cohorts">Cohorts</a> <a href="/admin/clients">Apps</a> <a href="/admin/orgs">Organizations</a> <a href="/admin/activity">Activity</a> <a href="/admin/settings">Settings</a>{{end}}
-  </nav>
-  {{if .SuperAdmin}}<form method="get" action="/admin/users" class="inline"><label>Search people <input type="search" name="q" placeholder="Name, email or GitHub"></label><button type="submit">Search</button></form>{{end}}
-  <form method="post" action="/logout" class="inline">
-    <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <span>{{.Email}}</span> <button type="submit">Sign out</button>
-  </form>
-  {{end}}
+<body class="ta-base"{{if .CSRF}} hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'{{end}}>
+<a class="ta-skip-link" href="#main">Skip to content</a>
+<header class="ta-appbar">
+  <div class="ta-wrap--app ta-appbar__inner">
+    <a class="ta-logo" href="/"><span class="ta-wordmark">Keystone</span></a>
+    {{with .User}}
+    <nav class="ta-appbar__nav" aria-label="Main">
+      <a href="/">Dashboard</a>
+      {{if .SuperAdmin}}<a href="/admin/users">People</a> <a href="/admin/cohorts">Cohorts</a> <a href="/admin/clients">Apps</a> <a href="/admin/orgs">Organizations</a> <a href="/admin/activity">Activity</a> <a href="/admin/settings">Settings</a>{{end}}
+    </nav>
+    <div class="appbar-tools">
+      {{if .SuperAdmin}}<form method="get" action="/admin/users" class="inline" role="search"><label><span class="ta-visually-hidden">Search people</span><input type="search" name="q" placeholder="Name, email or GitHub"></label><button type="submit">Search</button></form>{{end}}
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <span class="appbar-user">{{.Email}}</span> <button type="submit">Sign out</button>
+      </form>
+    </div>
+    {{end}}
+  </div>
 </header>
-<main>
-  <h1>{{.Title}}</h1>
+<div class="ta-deep">
+  <div class="ta-wrap--app ta-welcome"><h1>{{.Title}}</h1></div>
+</div>
+<main id="main" class="ta-wrap--app page">
   <div id="form-error" class="error" role="alert">{{.Error}}</div>
   {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
   {{template "content" .}}

@@ -5,7 +5,7 @@
 {{define "user-details"}}
 <section id="user-details">
   <header>
-    <h1>{{.User.Name}}</h1>
+    <h2>{{.User.Name}}</h2>
     <p>{{.User.Email}} · <span class="badge">{{.User.Status}}</span>{{if .User.SuperAdmin}} <span class="badge">super admin</span>{{end}}</p>
     {{if .User.GitHub}}<p>GitHub: <a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a></p>{{else}}<p>GitHub: not connected</p>{{end}}
   </header>
