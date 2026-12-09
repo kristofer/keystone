@@ -88,6 +88,7 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 		"token_endpoint":                        s.issuer + "/token",
 		"userinfo_endpoint":                     s.issuer + "/userinfo",
 		"introspection_endpoint":                s.issuer + "/introspect",
+		"end_session_endpoint":                  s.issuer + "/end-session",
 		"jwks_uri":                              s.issuer + "/jwks.json",
 		"response_types_supported":              []string{"code"},
 		"response_modes_supported":              []string{"query"},

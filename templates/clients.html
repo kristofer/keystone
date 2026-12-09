@@ -60,6 +60,7 @@
       <label>Home URL <input name="home_url" type="url" value="{{.App.HomeURL}}"></label>
       <label>Description <textarea name="description" maxlength="2000">{{.App.Description}}</textarea></label>
       <label>Redirect URIs (one per line) <textarea name="redirect_uris" required rows="3">{{.App.RedirectText}}</textarea></label>
+      <label>Post-sign-out URIs (one per line, optional) <textarea name="post_logout_redirect_uris" rows="2">{{.App.PostLogoutText}}</textarea></label>
       <label class="check"><input type="checkbox" name="disabled" {{if .App.Disabled}}checked{{end}}> Disabled</label>
       <button type="submit">Save app</button>
     </form>

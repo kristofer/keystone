@@ -74,10 +74,10 @@ func TestRevokedGrantsDoNotSurviveReenable(t *testing.T) {
 				t.Fatalf("revoked session issued auth code: %v", err)
 			}
 		} else {
-			if _, err := store.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", true); err != nil {
+			if _, err := store.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", true, ""); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", false); err != nil {
+			if _, err := store.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", false, ""); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -160,7 +160,7 @@ func TestGrantExchangeSerializesWithDisable(t *testing.T) {
 					if target == "user" {
 						result <- other.setUserDisabled(admin.ID, user.ID, true)
 					} else {
-						_, err := other.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", true)
+						_, err := other.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", true, "")
 						result <- err
 					}
 				}()
@@ -181,7 +181,7 @@ func TestGrantExchangeSerializesWithDisable(t *testing.T) {
 						t.Fatal(err)
 					}
 				} else {
-					if _, err := other.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", false); err != nil {
+					if _, err := other.updateApp(admin.ID, client.ID, "App", testRedirect, "", "", false, ""); err != nil {
 						t.Fatal(err)
 					}
 				}

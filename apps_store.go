@@ -15,6 +15,28 @@ type App struct {
 	Description string
 	Disabled    bool
 	APIScopes   []string // API scopes the app may request with client_credentials
+	// PostLogoutURIs are where Keystone may send people after signing them
+	// out at the app's request (exact match).
+	PostLogoutURIs []string
+}
+
+func (a App) PostLogoutText() string { return strings.Join(a.PostLogoutURIs, "\n") }
+
+// HasPostLogoutURI reports whether uri is registered exactly.
+func (a App) HasPostLogoutURI(uri string) bool { return slices.Contains(a.PostLogoutURIs, uri) }
+
+// parsePostLogoutURIs validates an optional, whitespace-separated list.
+func parsePostLogoutURIs(raw string) ([]string, error) {
+	var out []string
+	for _, line := range strings.Fields(raw) {
+		if err := validRedirectURI(line); err != nil {
+			return nil, invalid("post-sign-out URI %q must be https (or http on localhost) without a fragment", line)
+		}
+		if !slices.Contains(out, line) {
+			out = append(out, line)
+		}
+	}
+	return out, nil
 }
 
 // HasAPIScope reports whether the app may request the named API scope.
@@ -49,15 +71,17 @@ func scanApp(row interface{ Scan(...any) error }) (App, error) {
 	var app App
 	var uris string
 	var disabled sql.NullInt64
-	if err := row.Scan(&app.ID, &app.Name, &app.SecretHash, &uris, &app.HomeURL, &app.Description, &disabled); err != nil {
+	var postLogout string
+	if err := row.Scan(&app.ID, &app.Name, &app.SecretHash, &uris, &app.HomeURL, &app.Description, &disabled, &postLogout); err != nil {
 		return App{}, notFound(err)
 	}
 	app.RedirectURIs = strings.Split(uris, "\n")
+	app.PostLogoutURIs = strings.Fields(postLogout)
 	app.Disabled = disabled.Valid
 	return app, nil
 }
 
-const appColumns = `id, name, secret_hash, redirect_uris, home_url, description, disabled_at`
+const appColumns = `id, name, secret_hash, redirect_uris, home_url, description, disabled_at, post_logout_uris`
 
 func (s *Store) appByID(id string) (App, error) {
 	app, err := scanApp(s.db.QueryRow(`SELECT `+appColumns+` FROM clients WHERE id = ?`, id))
@@ -156,8 +180,12 @@ func (s *Store) rotateAppSecret(actor int64, id string) (App, string, error) {
 	return app, secret, nil
 }
 
-func (s *Store) updateApp(actor int64, id, name, redirects, homeURL, description string, disabled bool) (App, error) {
+func (s *Store) updateApp(actor int64, id, name, redirects, homeURL, description string, disabled bool, postLogout string) (App, error) {
 	name, uris, homeURL, description, err := appValues(name, redirects, homeURL, description)
+	if err != nil {
+		return App{}, err
+	}
+	logoutURIs, err := parsePostLogoutURIs(postLogout)
 	if err != nil {
 		return App{}, err
 	}
@@ -177,9 +205,9 @@ func (s *Store) updateApp(actor int64, id, name, redirects, homeURL, description
 	if disabled {
 		disabledAt = s.now().Unix()
 	}
-	result, err := tx.Exec(`UPDATE clients SET name = ?, redirect_uris = ?, home_url = ?, description = ?,
+	result, err := tx.Exec(`UPDATE clients SET name = ?, redirect_uris = ?, home_url = ?, description = ?, post_logout_uris = ?,
 		disabled_at = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(disabled_at, ?) END WHERE id = ?`,
-		name, strings.Join(uris, "\n"), homeURL, description, disabledAt, disabledAt, id)
+		name, strings.Join(uris, "\n"), homeURL, description, strings.Join(logoutURIs, "\n"), disabledAt, disabledAt, id)
 	if err != nil {
 		return App{}, err
 	}
