@@ -28,6 +28,7 @@
 {{define "members"}}
 {{$cohortID := .Cohort.ID}}
 <h2>Members</h2>
+{{if not .Archived}}<p>Verify an email address out of band before marking it verified. Applications will be told the email is verified.</p>{{end}}
 <section aria-label="Cohort readiness">
   {{if .Members}}
   <progress value="{{.Accepted}}" max="{{len .Members}}"></progress>
@@ -56,7 +57,15 @@
   {{range .Members}}
     <tr>
       {{if and $.CanEdit (not $.Archived)}}<td><input form="bulk-members" type="checkbox" name="member_id" value="{{.ID}}" aria-label="Select {{.Email}}"></td>{{end}}
-      <td>{{.Name}}</td><td>{{.Email}}</td>
+      <td>{{.Name}}</td><td>{{.Email}} · {{if .EmailVerifiedAt}}Verified{{else}}Not verified
+        {{if not $.Archived}}
+        <form method="post" action="/cohorts/{{$cohortID}}/members/{{.ID}}/verify-email" hx-post="/cohorts/{{$cohortID}}/members/{{.ID}}/verify-email" hx-target="#members" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="email" value="{{.Email}}">
+          <button type="submit">Mark email verified</button>
+        </form>
+        {{end}}
+        {{end}}</td>
       <td>{{if and .GitHub .GitHubID}}<a href="https://github.com/{{.GitHub}}" rel="noopener">{{.GitHub}}</a>{{else}}—{{end}}</td>
       <td>
         {{if and $.CanEdit (not $.Archived)}}
