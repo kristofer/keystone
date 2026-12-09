@@ -103,8 +103,8 @@ func issueGrantToken(tx *sql.Tx, t Token) (string, error) {
 	if t.UserID != 0 {
 		uid = t.UserID
 	}
-	_, err := tx.Exec(`INSERT INTO tokens (token_hash, kind, client_id, user_id, scope, auth_time, issued_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, hashToken(raw), t.Kind, t.ClientID, uid, t.Scope, t.AuthTime, t.IssuedAt, t.ExpiresAt)
+	_, err := tx.Exec(`INSERT INTO tokens (token_hash, kind, client_id, user_id, scope, audience, auth_time, issued_at, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, hashToken(raw), t.Kind, t.ClientID, uid, t.Scope, t.Audience, t.AuthTime, t.IssuedAt, t.ExpiresAt)
 	return raw, err
 }
 
@@ -152,8 +152,21 @@ func (s *Server) issueClientCredentials(w http.ResponseWriter, r *http.Request) 
 		oauthError(w, http.StatusBadRequest, "unauthorized_client", "public clients cannot use client_credentials")
 		return
 	}
+	allowed, err := clientAPIScopes(tx, id)
+	if err != nil {
+		log.Printf("load client API scopes: %v", err)
+		oauthError(w, http.StatusInternalServerError, "server_error", "could not issue token")
+		return
+	}
+	scope, audience, err := requestedAPIScopes(r.PostForm.Get("scope"), allowed)
+	if err != nil {
+		_, msg := userMessage(err)
+		oauthError(w, http.StatusBadRequest, "invalid_scope", msg)
+		return
+	}
 	now := time.Now()
-	access, err := issueGrantToken(tx, Token{Kind: "access", ClientID: id, IssuedAt: now.Unix(), ExpiresAt: now.Add(accessTokenTTL).Unix()})
+	access, err := issueGrantToken(tx, Token{Kind: "access", ClientID: id, Scope: scope, Audience: audience,
+		IssuedAt: now.Unix(), ExpiresAt: now.Add(accessTokenTTL).Unix()})
 	if err == nil {
 		err = tx.Commit()
 	}
@@ -162,7 +175,11 @@ func (s *Server) issueClientCredentials(w http.ResponseWriter, r *http.Request) 
 		oauthError(w, http.StatusInternalServerError, "server_error", "could not issue token")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"access_token": access, "token_type": "Bearer", "expires_in": int(accessTokenTTL.Seconds()),
-	})
+	}
+	if scope != "" {
+		resp["scope"] = scope
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

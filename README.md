@@ -135,6 +135,34 @@ Discovery: `GET /.well-known/openid-configuration`
 - Services authenticate with `client_credentials`; resource servers validate
   tokens with `/introspect`.
 
+#### Service tokens and API scopes
+
+A confidential app can request a service token for one API at a time by
+passing `scope` to `client_credentials`. A super admin chooses which API
+scopes each app may request under **Apps → API access**.
+
+| Scope | Audience (`aud`) | Allows |
+| --- | --- | --- |
+| `directory.read` | `keystone` | Reading cohorts, members and membership changes from Keystone |
+| `horizon.activity.write` | `horizon` | Reporting learning activity events to Horizon |
+| `horizon.board.write` | `horizon` | Creating and updating team board cards in Horizon |
+
+```sh
+curl -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials \
+  -d scope="horizon.activity.write horizon.board.write" https://id.zipcode.rocks/token
+```
+
+- Requesting a scope the app does not hold, an unknown scope, a user scope
+  such as `openid`, or scopes for two different APIs returns `invalid_scope`.
+  Requesting no scope still returns a plain service token with an empty scope.
+- `/introspect` returns `scope` and `aud` for the token. An API must check that
+  `active` is true, `aud` names itself, and `scope` contains what the request
+  needs.
+- Removing any scope from an app revokes that app's current service tokens.
+  Adding scopes leaves existing tokens alone. Changes are recorded in the
+  audit log.
+- API scopes are never released through user sign-in.
+
 Example `cohorts` claim:
 
 ```json

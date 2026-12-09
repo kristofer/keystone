@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 5
+const currentSchemaVersion = 6
 
 type migrationExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -155,6 +155,27 @@ var schemaMigrations = []struct {
 					PRIMARY KEY(org_id, user_id)
 				)`,
 				`CREATE INDEX org_admins_user ON org_admins(user_id)`,
+			}
+			for _, statement := range statements {
+				if _, err := tx.ExecContext(context.Background(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
+	{
+		// API scopes a client may request with client_credentials, and the
+		// audience (target API) recorded on each issued token.
+		version: 6,
+		apply: func(tx migrationExecutor) error {
+			statements := []string{
+				`CREATE TABLE client_api_scopes (
+					client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+					scope TEXT NOT NULL,
+					PRIMARY KEY (client_id, scope)
+				)`,
+				`ALTER TABLE tokens ADD COLUMN audience TEXT NOT NULL DEFAULT ''`,
 			}
 			for _, statement := range statements {
 				if _, err := tx.ExecContext(context.Background(), statement); err != nil {

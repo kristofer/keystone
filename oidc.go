@@ -531,6 +531,9 @@ func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 	} else {
 		resp["sub"] = t.ClientID
 	}
+	if t.Audience != "" {
+		resp["aud"] = t.Audience
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -540,10 +543,10 @@ func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 func (s *Server) introspectionToken(raw string) (Token, error) {
 	var t Token
 	var uid sql.NullInt64
-	err := s.store.db.QueryRow(`SELECT kind, client_id, user_id, scope, auth_time, issued_at, expires_at
+	err := s.store.db.QueryRow(`SELECT kind, client_id, user_id, scope, audience, auth_time, issued_at, expires_at
 		FROM tokens WHERE token_hash = ? AND kind IN ('access', 'refresh') AND expires_at > ?`,
 		hashToken(raw), s.store.now().Unix()).
-		Scan(&t.Kind, &t.ClientID, &uid, &t.Scope, &t.AuthTime, &t.IssuedAt, &t.ExpiresAt)
+		Scan(&t.Kind, &t.ClientID, &uid, &t.Scope, &t.Audience, &t.AuthTime, &t.IssuedAt, &t.ExpiresAt)
 	t.UserID = uid.Int64
 	return t, notFound(err)
 }

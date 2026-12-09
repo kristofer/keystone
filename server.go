@@ -175,6 +175,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /admin/clients", s.requireSuperAdmin(s.handleCreateApp))
 	m.HandleFunc("POST /admin/clients/{id}", s.requireSuperAdmin(s.handleUpdateApp))
 	m.HandleFunc("POST /admin/clients/{id}/secret", s.requireSuperAdmin(s.handleRotateAppSecret))
+	m.HandleFunc("POST /admin/clients/{id}/scopes", s.requireSuperAdmin(s.handleSetAppAPIScopes))
 	m.HandleFunc("POST /admin/clients/{id}/setup-done", s.requireSuperAdmin(s.handleAppSetupDone))
 	m.HandleFunc("GET /admin/clients/{id}/access", s.requireSuperAdmin(s.handleAppAccess))
 	m.HandleFunc("POST /admin/clients/{id}/access/grants", s.requireSuperAdmin(s.handleGrantAppAccess))

@@ -644,6 +644,7 @@ type Token struct {
 	ClientID  string
 	UserID    int64 // zero for client_credentials tokens
 	Scope     string
+	Audience  string // API that accepts a service token; empty for user tokens
 	AuthTime  int64
 	IssuedAt  int64
 	ExpiresAt int64
@@ -655,11 +656,11 @@ func (s *Store) IssueToken(t Token) (string, error) {
 	if t.UserID != 0 {
 		uid = t.UserID
 	}
-	res, err := s.db.Exec(`INSERT INTO tokens (token_hash, kind, client_id, user_id, scope, auth_time, issued_at, expires_at)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?
+	res, err := s.db.Exec(`INSERT INTO tokens (token_hash, kind, client_id, user_id, scope, audience, auth_time, issued_at, expires_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE (? IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'active'))
 		AND EXISTS (SELECT 1 FROM clients WHERE id = ? AND disabled_at IS NULL)`,
-		hashToken(raw), t.Kind, t.ClientID, uid, t.Scope, t.AuthTime, t.IssuedAt, t.ExpiresAt, uid, uid, t.ClientID)
+		hashToken(raw), t.Kind, t.ClientID, uid, t.Scope, t.Audience, t.AuthTime, t.IssuedAt, t.ExpiresAt, uid, uid, t.ClientID)
 	if err == nil {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return "", ErrNotFound
