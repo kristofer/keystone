@@ -13,8 +13,9 @@ cohorts they belong to.
 - An **organization** contains many **cohorts** (course offerings).
 - A **cohort** has many members. Each member is a `student` or a cohort
   `admin`. A user can belong to any number of cohorts.
-- **Cohort admins** can view their cohort's roster. Super admins manage
-  memberships and create accounts.
+- **Cohort admins** can view their cohort's roster and verify members' email
+  addresses. Organization admins can do the same for their organization's
+  cohorts. Super admins manage memberships and create accounts.
 
 ## Running
 
@@ -38,7 +39,12 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
 
 Sign in at `/login`, then use **Organizations**, **Users** and **Clients** to
 set things up. Cohort admins can view rosters from the dashboard; super admins
-manage their memberships.
+manage their memberships. Super admins can set a password on a person's page;
+the person must change it at their next sign-in, and existing sessions and
+grants are revoked. Super admins can mark an email verified on that page;
+cohort and organization admins can do so for members on an active cohort's
+roster. Verify the address out of band first: this asserts `email_verified` to
+applications. Verification does not activate an invited or disabled account.
 
 Run Keystone behind TLS in production. With an `https` issuer the session cookie
 is marked `Secure`.
@@ -142,6 +148,52 @@ Example `cohorts` claim:
 Keystone serves first-party applications, so it does not show a consent
 screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated
 logout, dynamic client registration, and signing key rotation.
+
+### Agent guide: integrating an application
+
+When modifying an existing app to use Keystone:
+
+1. Inventory its current login, sessions, user identifiers, authorization
+   rules and logout behavior. Choose a server-side confidential client when
+   the app can keep a secret; otherwise register a public client. Have a
+   super admin register the app with its exact callback URL and grant access
+   to the appropriate people or cohorts. Users must connect GitHub in
+   Keystone before they can enter an app.
+2. Configure the app with the Keystone issuer, client ID, exact redirect URI
+   and, for confidential clients, the client secret from a secret manager.
+   Never commit the secret or expose it to browsers. Use a separate client for
+   each environment. Use HTTPS in production; HTTP redirects are accepted
+   only for localhost/loopback development.
+3. Use a maintained OIDC client library and issuer discovery. Start the
+   authorization-code flow with `openid` and only the other scopes the app
+   needs. Generate and validate per-login `state` and `nonce`; use PKCE
+   `S256` with a fresh verifier, required for public clients and recommended
+   for all clients. Bind these values to the initiating browser session.
+   Exchange the code using the same redirect URI and verifier. Handle
+   authorization errors and rejected or replayed callbacks safely.
+4. Validate ID tokens using the discovered JWKS and an OIDC library: require
+   RS256, the configured issuer and client audience, valid expiry and the
+   expected nonce. Key local accounts by the pair `(iss, sub)`, not email,
+   which can change. Plan an explicit, reviewed migration for linking existing
+   accounts; do not silently link accounts solely by an unverified email.
+5. Map `cohorts`, `orgs` and `super_admin` claims only if the `cohorts` scope
+   is requested. Preserve the app's own authorization checks and deny access
+   by default. Claims in an ID token are a snapshot: for decisions requiring
+   current access, use a user access token with `/userinfo` or a confidential
+   client with `/introspect`, and handle inactive, expired or revoked tokens.
+   `email_verified` reflects Keystone's verification state, including manual
+   administrator verification.
+6. Store tokens and sessions securely, rotate the app session after login,
+   protect state-changing requests against CSRF, and avoid tokens in URLs,
+   logs or browser storage. Request `offline_access` only if needed and
+   securely replace the refresh token on every rotation. Local logout must
+   clear the app session; Keystone does not support RP-initiated logout.
+7. Test a complete login and callback, invalid state/nonce and token validation,
+   unauthorized users, revoked access, session expiry, logout and account
+   migration. Exercise both local and deployed callback URLs. The
+   `cmd/billboard` example shows a public PKCE client using `/userinfo`; it
+   deliberately does not validate ID tokens and is not a production session
+   implementation.
 
 ## Billboard example client
 
