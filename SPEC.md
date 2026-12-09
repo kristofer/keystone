@@ -15,7 +15,7 @@ Keystone already works as an OpenID Connect provider with organizations, cohorts
 | Instructor levels | Cohort admins run one cohort. Org admins (lead instructors) count as admins of every cohort in their org. Apps receive both in the token. |
 | Who uses admin screens | A small group of super admins. Instructors and students see only their own account pages, plus a read-only roster for instructors. |
 | Sign-in | Email address and password. Students use whatever email they gave at enrollment. |
-| Email | Keystone runs at id.twinarrows.ai and sends mail through MXroute (SMTP) as noreply@twinarrows.ai. |
+| Email | Keystone runs at id.zipcode.rocks and sends mail through MXroute (SMTP) as noreply@zipcode.rocks. |
 | Onboarding | Bulk CSV roster upload. Each new person gets an emailed invite to set their own password. |
 | Profile | A GitHub account is required, verified by connecting it through GitHub on first sign-in. |
 | Archived cohorts | Members keep their app access as alumni. Archiving hides the cohort from default lists and marks it archived in tokens. |
@@ -114,7 +114,7 @@ Every account starts as an emailed invite, and people set their own passwords. A
 
 ### Email through MXroute
 
-- Keystone sends over SMTP using `KEYSTONE_SMTP_HOST`, `KEYSTONE_SMTP_PORT` (465 or 587), `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD` and `KEYSTONE_MAIL_FROM` (for example `Keystone <noreply@twinarrows.ai>`).
+- Keystone sends over SMTP using `KEYSTONE_SMTP_HOST`, `KEYSTONE_SMTP_PORT` (465 or 587), `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD` and `KEYSTONE_MAIL_FROM` (for example `Keystone <noreply@zipcode.rocks>`).
 - The sending domain needs SPF, DKIM and DMARC records set up in MXroute, or invites land in spam.
 - Every message goes through the outbox table first. A failed send shows on the person's page with a Resend button, instead of failing silently.
 - Messages are plain text with a simple HTML version: invite, password reset, and password-changed notice.
@@ -123,7 +123,7 @@ Every account starts as an emailed invite, and people set their own passwords. A
 
 1. **Invite.** An admin adds a person, one at a time or by CSV. Keystone creates an Invited account and emails a link valid for 7 days. Opening it shows a Set password page. Setting a password activates the account and marks the email verified.
 2. **Expired invite.** The link page says it has expired and offers "Email me a new link". Admins can also resend from the person's page or in bulk from a cohort.
-3. **First sign-in profile.** Before anyone reaches an app, Keystone asks them to complete their profile: name (prefilled) and a required Connect GitHub button. It sends the person through GitHub's own sign-in, and Keystone records the handle and GitHub's numeric user ID that come back. Keystone asks GitHub only for the public profile, with no repository permissions. One GitHub account can belong to only one Keystone person. Existing accounts see this step at their next sign-in. Keystone reuses TaskFolio's existing GitHub OAuth app, configured with `KEYSTONE_GITHUB_CLIENT_ID` and `KEYSTONE_GITHUB_CLIENT_SECRET`. In GitHub's settings, its callback URL changes to `https://id.twinarrows.ai/github/callback`, and the app is renamed (for example "TwinArrows Sign-in"), because students see that name on GitHub's authorize screen. GitHub OAuth apps allow only one callback host, so local development needs a second OAuth app with a localhost callback.
+3. **First sign-in profile.** Before anyone reaches an app, Keystone asks them to complete their profile: name (prefilled) and a required Connect GitHub button. It sends the person through GitHub's own sign-in, and Keystone records the handle and GitHub's numeric user ID that come back. Keystone asks GitHub only for the public profile, with no repository permissions. One GitHub account can belong to only one Keystone person. Existing accounts see this step at their next sign-in. Keystone reuses TaskFolio's existing GitHub OAuth app, configured with `KEYSTONE_GITHUB_CLIENT_ID` and `KEYSTONE_GITHUB_CLIENT_SECRET`. In GitHub's settings, its callback URL changes to `https://id.zipcode.rocks/github/callback`, and the app is renamed (for example "Zipcode Sign-in"), because students see that name on GitHub's authorize screen. GitHub OAuth apps allow only one callback host, so local development needs a second OAuth app with a localhost callback.
 4. **Forgot password.** A link on the sign-in page asks for an email. The response is the same whether or not the account exists. The reset link is single-use and valid for 1 hour. Using it ends all sessions and refresh tokens, as password changes already do.
 5. **Admin reset.** From a person's page: "Send reset email". If email is failing, "Set temporary password" shows a generated password once and forces a change at the next sign-in.
 6. **Disable and enable.** Disabling ends sessions, revokes tokens and blocks sign-in, but keeps memberships and history. Enabling restores everything. Accounts that have never signed in can be deleted outright; others can only be disabled.
@@ -177,7 +177,7 @@ The admin screens are organized around three questions: who is this person and w
 - **Setup panel, shown once after registering:** issuer, discovery URL, client ID, and the client secret with a Copy button. The page asks "I've saved the secret" before you can leave it. It also lists the scopes to request and gives a ready-to-paste env block:
 
 ```
-OIDC_ISSUER=https://id.twinarrows.ai
+OIDC_ISSUER=https://id.zipcode.rocks
 OIDC_CLIENT_ID=taskfolio
 OIDC_CLIENT_SECRET=<shown once>
 OIDC_REDIRECT_URL=https://tasking.zipcode.rocks/auth/callback
@@ -207,7 +207,7 @@ OIDC_SCOPES=openid profile email cohorts
 
 - **Email:** SMTP connection status, the From address, a "Send test email" button and the outbox, with failures listed first.
 - **Super admins:** add and remove.
-- **Read-only facts:** issuer URL (https://id.twinarrows.ai), discovery URL, the signing key ID, and whether the GitHub OAuth app is configured.
+- **Read-only facts:** issuer URL (https://id.zipcode.rocks), discovery URL, the signing key ID, and whether the GitHub OAuth app is configured.
 
 ## Student and instructor pages
 

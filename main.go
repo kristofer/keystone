@@ -34,9 +34,9 @@ func bootstrapSuperAdmin(store *Store, email, name, password string) (bool, erro
 }
 
 func main() {
-	addr := flag.String("addr", envOr("KEYSTONE_ADDR", ":8080"), "listen address")
+	addr := flag.String("addr", envOr("KEYSTONE_ADDR", ":9210"), "listen address")
 	dbPath := flag.String("db", envOr("KEYSTONE_DB", "keystone.db"), "SQLite database path")
-	issuer := flag.String("issuer", envOr("KEYSTONE_ISSUER", "http://localhost:8080"), "public issuer URL")
+	issuer := flag.String("issuer", envOr("KEYSTONE_ISSUER", "https://id.zipcode.rocks"), "public issuer URL")
 	flag.Parse()
 
 	store, err := OpenStore(*dbPath)

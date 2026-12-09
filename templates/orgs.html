@@ -6,8 +6,8 @@
 <h2>New organization</h2>
 <form method="post" action="/admin/orgs" hx-post="/admin/orgs" hx-target="#orgs" hx-swap="beforeend" class="card">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="codehavn"></label>
-  <label>Name <input name="name" required maxlength="200" placeholder="CodeHavn"></label>
+  <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="zipcode"></label>
+  <label>Name <input name="name" required maxlength="200" placeholder="Zipcode"></label>
   <button type="submit">Create organization</button>
 </form>
 {{end}}

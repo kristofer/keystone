@@ -38,7 +38,7 @@ type Server struct {
 	handler http.Handler
 }
 
-// NewServer wires routes for an issuer such as "https://id.codehavn.dev".
+// NewServer wires routes for an issuer such as "https://id.zipcode.rocks".
 func NewServer(store *Store, issuer string) (*Server, error) {
 	issuer = strings.TrimRight(issuer, "/")
 	u, err := url.Parse(issuer)

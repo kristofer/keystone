@@ -21,14 +21,14 @@ and which cohorts they belong to.
 ```sh
 go build ./...
 KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-password' \
-  ./keystone -addr :8080 -db keystone.db -issuer http://localhost:8080
+  ./keystone -addr :9210 -db keystone.db -issuer http://localhost:9210
 ```
 
 | Flag / env var                          | Default                 | Purpose                                   |
 | --------------------------------------- | ----------------------- | ----------------------------------------- |
-| `-addr` / `KEYSTONE_ADDR`               | `:8080`                 | Listen address                            |
+| `-addr` / `KEYSTONE_ADDR`               | `:9210`                 | Listen address                            |
 | `-db` / `KEYSTONE_DB`                   | `keystone.db`           | SQLite database file                      |
-| `-issuer` / `KEYSTONE_ISSUER`           | `http://localhost:8080` | Public base URL (use `https` in production) |
+| `-issuer` / `KEYSTONE_ISSUER`           | `https://id.zipcode.rocks` | Public base URL (pass `http://localhost:9210` for local dev) |
 | `KEYSTONE_ADMIN_EMAIL`, `KEYSTONE_ADMIN_PASSWORD`, `KEYSTONE_ADMIN_NAME` | — | Create the first super admin if none exists |
 
 Sign in at `/login`, then use **Organizations**, **Users** and **Clients** to
@@ -48,14 +48,14 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
   docker compose up --build -d
 # or without compose:
 docker build -t keystone .
-docker run -d -p 8080:8080 -v keystone-data:/data \
-  -e KEYSTONE_ISSUER=http://localhost:8080 \
+docker run -d -p 9210:9210 -v keystone-data:/data \
+  -e KEYSTONE_ISSUER=http://localhost:9210 \
   -e KEYSTONE_ADMIN_EMAIL=you@example.com -e KEYSTONE_ADMIN_PASSWORD='choose-a-long-password' \
   keystone
 ```
 
 Set `KEYSTONE_ISSUER` to the public URL clients use (for example
-`https://id.codehavn.dev` behind a TLS-terminating proxy). The admin variables
+`https://id.zipcode.rocks` behind a TLS-terminating proxy). The admin variables
 are only read when no super admin exists, so they can be removed after the
 first start. `docker compose down -v` deletes the data volume.
 
