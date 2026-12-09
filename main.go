@@ -45,6 +45,18 @@ func main() {
 	}
 	defer store.Close()
 
+	if path := os.Getenv("KEYSTONE_SEED_FILE"); path != "" {
+		seeded, err := seedFromFile(store, path, *issuer)
+		if err != nil {
+			log.Fatalf("seed: %v", err)
+		}
+		if seeded {
+			log.Printf("seeded the empty database from %s", path)
+		} else {
+			log.Printf("seed file %s ignored: the database is not empty", path)
+		}
+	}
+
 	created, err := bootstrapSuperAdmin(store, os.Getenv("KEYSTONE_ADMIN_EMAIL"), os.Getenv("KEYSTONE_ADMIN_NAME"), os.Getenv("KEYSTONE_ADMIN_PASSWORD"))
 	if err != nil {
 		log.Fatalf("bootstrap super admin: %v", err)

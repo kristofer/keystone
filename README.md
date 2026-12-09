@@ -38,6 +38,8 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
 | `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD` | — | SMTP credentials |
 | `KEYSTONE_MAIL_FROM` | — | Sender address, e.g. `Keystone <noreply@example.com>` |
 | `KEYSTONE_GITHUB_CLIENT_ID`, `KEYSTONE_GITHUB_CLIENT_SECRET` | — | GitHub OAuth app credentials for profile connection |
+| `KEYSTONE_SEED_FILE` | — | Development only: JSON of orgs, people and apps loaded into an empty database (see `dev/seed.json`) |
+| `KEYSTONE_SEED_ALLOW_REMOTE` | — | Set to `1` to allow seeding with a non-loopback issuer |
 
 Sign in at `/login`, then use **Organizations**, **Users** and **Clients** to
 set things up. Instructors and TAs can view rosters from the dashboard; super
@@ -47,6 +49,24 @@ grants are revoked. Super admins can mark an email verified on that page;
 instructors and organization admins can do so for members on an active cohort's
 roster. Verify the address out of band first: this asserts `email_verified` to
 applications. Verification does not activate an invited or disabled account.
+
+### Local multi-app development
+
+`KEYSTONE_SEED_FILE=dev/seed.json` loads a known set of organizations, cohorts,
+people (`admin@`, `ivy@` instructor, `tia@` TA, `sam@` student and `pat@` public
+learner, all `@example.com` with password `devpassword123` and a connected
+GitHub) and apps with fixed client IDs and secrets (`horizon-dev`,
+`scaena-dev`, `billboard-dev`) into an **empty** database, so Horizon and Scaena
+can sign in against a real local Keystone:
+
+```sh
+KEYSTONE_SEED_FILE=dev/seed.json ./keystone -addr :9210 -db dev.db -issuer http://localhost:9210
+```
+
+The file is ignored, with a log line, once the database has any people, orgs
+or apps. Keystone refuses to start with a seed file and a non-loopback issuer
+unless `KEYSTONE_SEED_ALLOW_REMOTE=1`, so dev secrets don't reach production.
+A bad file stops startup and leaves the database untouched.
 
 Run Keystone behind TLS in production. With an `https` issuer the session cookie
 is marked `Secure`.
