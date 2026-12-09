@@ -59,7 +59,7 @@ by this plan: Horizon is the first client.
 | D3 | Cohort roles | Keystone cohort roles become **`student`, `ta`, `instructor`** (today's `admin` is renamed `instructor`). Org admins stay as lead instructors. `super_admin` maps to Horizon `admin`. |
 | D4 | Instructor reach in Horizon | **Global for now:** account role = highest cohort role; instructors see every cohort, as today. Scoping is a later option, outside this plan. |
 | D5 | How Horizon learns about people before they sign in | A Keystone **directory API**, so Horizon can assign tasks to a whole cohort before anyone has signed in. |
-| D6 | Public learners (Horizon "local students") | Accounts move to Keystone (**public sign-up**, off by default, enabled per org). Entitlements, purchases and self-paced offerings stay in Horizon. |
+| D6 | Public learners (Horizon "local students") | Accounts move to Keystone (**public sign-up**, off by default, enabled per org). Public learners join the org with slug **`public-learners`**. Entitlements, purchases and self-paced offerings stay in Horizon. |
 | D7 | Break-glass access if Keystone is down | One Horizon local admin login at a separate path, **off by default**, enabled by `HORIZON_BREAK_GLASS=on`. |
 | D8 | Board statuses | **Keep the four statuses** (`pending`, `in_progress`, `completed`, `blocked`). Review state stays a badge driven by submissions (Epoch 3, I-12). Incident and follow-up are card *types*, not columns. |
 | D9 | Scaena results in Horizon | Horizon shows **status plus a link** to Scaena's debrief or portfolio item. Competency levels stay in Scaena, consistent with Horizon's no-grades philosophy. |
@@ -144,7 +144,7 @@ Keystone repo. Ordered by what Horizon needs first.
 3. **Per-client scopes and audiences.** A super admin chooses which API scopes each client may request. `client_credentials` tokens carry `aud` and `scope`; `/introspect` returns them.
 4. **Sign in with GitHub** (D1) for accounts with a connected GitHub; invite acceptance offers "Continue with GitHub" so a password is optional (`users.password_hash` becomes nullable; password sign-in is refused for accounts without one).
 5. **Sign-out endpoint** (`end_session_endpoint` in discovery) with registered post-sign-out URLs per client.
-6. **Public sign-up** (D6), off by default, enabled per org: email, name, password or GitHub, email verification, then a return to the app that sent the person. App access for these people comes from a grant to that org.
+6. **Public sign-up** (D6), off by default, enabled per org: email, name, password or GitHub, email verification, then a return to the app that sent the person. New accounts join the `public-learners` org. App access for these people comes from a grant to that org.
 7. **Dev seed file** (`KEYSTONE_SEED_FILE`): JSON with orgs, cohorts, people and clients (fixed client IDs and dev secrets), loaded only into an empty database, so Horizon and Scaena can run against a real local Keystone in one `docker compose up`.
 
 **Done when:** each item has handler tests (normal and HTMX forms where there is UI, invalid input, and the directory API's auth failures); the README documents the API; a seeded local Keystone issues tokens with the new roles.
@@ -259,6 +259,6 @@ Scaena repo, during its prototype (Scaena roadmap phase 2).
 
 ## Still open
 
-- Which org public learners join (D6): one "Public" org with a self-paced cohort per course, or an org per brand (ZCW, TwinArrows)?
+- Whether `public-learners` members also belong to a cohort (for example one self-paced cohort per course), or only to the org (D6).
 - Course-1 team size and how teams are formed (instructor-assigned in Horizon, or imported with the roster CSV in Keystone).
 - The course-1 manifest format: owned by Scaena, agreed with Horizon's importer in Phase 5.
