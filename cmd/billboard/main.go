@@ -297,7 +297,7 @@ func envOr(key, fallback string) string {
 
 func main() {
 	addr := flag.String("addr", envOr("BILLBOARD_ADDR", ":8081"), "listen address")
-	issuer := flag.String("issuer", envOr("KEYSTONE_ISSUER", "http://localhost:8080"), "Keystone issuer URL")
+	issuer := flag.String("issuer", envOr("KEYSTONE_ISSUER", "http://localhost:9210"), "Keystone issuer URL")
 	baseURL := flag.String("url", envOr("BILLBOARD_URL", "http://localhost:8081"), "public Billboard origin")
 	clientID := flag.String("client-id", os.Getenv("BILLBOARD_CLIENT_ID"), "registered public client ID")
 	flag.Parse()

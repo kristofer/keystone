@@ -21,14 +21,14 @@ cohorts they belong to.
 ```sh
 go build ./...
 KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-password' \
-  ./keystone -addr :8080 -db keystone.db -issuer http://localhost:8080
+  ./keystone -addr :9210 -db keystone.db -issuer http://localhost:9210
 ```
 
 | Flag / env var                          | Default                 | Purpose                                   |
 | --------------------------------------- | ----------------------- | ----------------------------------------- |
-| `-addr` / `KEYSTONE_ADDR`               | `:8080`                 | Listen address                            |
+| `-addr` / `KEYSTONE_ADDR`               | `:9210`                 | Listen address                            |
 | `-db` / `KEYSTONE_DB`                   | `keystone.db`           | SQLite database file                      |
-| `-issuer` / `KEYSTONE_ISSUER`           | `http://localhost:8080` | Public base URL (use `https` in production) |
+| `-issuer` / `KEYSTONE_ISSUER`           | `https://id.zipcode.rocks` | Public base URL (pass `http://localhost:9210` for local dev) |
 | `KEYSTONE_ADMIN_EMAIL`, `KEYSTONE_ADMIN_PASSWORD`, `KEYSTONE_ADMIN_NAME` | — | Create the first super admin if none exists |
 | `KEYSTONE_SMTP_HOST` | — | SMTP server hostname |
 | `KEYSTONE_SMTP_PORT` | `587` | SMTP port: 587 (STARTTLS) or 465 (implicit TLS) |
@@ -66,14 +66,14 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
   docker compose up --build -d
 # or without compose:
 docker build -t keystone .
-docker run -d -p 8080:8080 -v keystone-data:/data \
-  -e KEYSTONE_ISSUER=http://localhost:8080 \
+docker run -d -p 9210:9210 -v keystone-data:/data \
+  -e KEYSTONE_ISSUER=http://localhost:9210 \
   -e KEYSTONE_ADMIN_EMAIL=you@example.com -e KEYSTONE_ADMIN_PASSWORD='choose-a-long-password' \
   keystone
 ```
 
 Set `KEYSTONE_ISSUER` to the public URL clients use (for example
-`https://id.twinarrows.ai` behind a TLS-terminating proxy). The admin variables
+`https://id.zipcode.rocks` behind a TLS-terminating proxy). The admin variables
 are only read when no super admin exists, so they can be removed after the
 first start. `docker compose down -v` deletes the data volume.
 
@@ -92,7 +92,7 @@ without saving changes. Confirm to add valid rows and queue invitations; the
 results page shows delivery status and lets you retry failed invitations.
 
 Configure both GitHub credentials and register the OAuth app callback as
-`<issuer>/github/callback` (for example `https://id.twinarrows.ai/github/callback`).
+`<issuer>/github/callback` (for example `https://id.zipcode.rocks/github/callback`).
 Use a separate GitHub OAuth app for localhost development. Only the public
 GitHub profile is requested; the access token is not stored. Each GitHub
 account may be connected to only one person. An administrator can disconnect
@@ -164,7 +164,7 @@ the configured Keystone server's `/userinfo` endpoint.
 | Flag / env var | Default | Purpose |
 | --- | --- | --- |
 | `-addr` / `BILLBOARD_ADDR` | `:8081` | Listen address |
-| `-issuer` / `KEYSTONE_ISSUER` | `http://localhost:8080` | Public Keystone issuer URL |
+| `-issuer` / `KEYSTONE_ISSUER` | `http://localhost:9210` | Public Keystone issuer URL |
 | `-url` / `BILLBOARD_URL` | `http://localhost:8081` | Public Billboard origin |
 | `-client-id` / `BILLBOARD_CLIENT_ID` | — | Registered public client ID |
 

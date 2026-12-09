@@ -4,13 +4,13 @@ These are operational tasks to complete and verify outside the repository.
 
 ## Email and account recovery
 
-- Provision the `noreply@twinarrows.ai` sender in MXroute and obtain its SMTP
+- Provision the `noreply@zipcode.rocks` sender in MXroute and obtain its SMTP
   host and credentials. Configure `KEYSTONE_SMTP_HOST`, `KEYSTONE_SMTP_PORT`
   (465 or 587), `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD`, and
   `KEYSTONE_MAIL_FROM` in the deployment. Store credentials in the deployment's
   secret manager, not in source control.
 - Publish and verify the SPF and DKIM records supplied by MXroute for
-  `twinarrows.ai`, and configure an appropriate DMARC policy. Check existing
+  `zipcode.rocks`, and configure an appropriate DMARC policy. Check existing
   records before changing them so other legitimate senders continue to work.
 - Permit outbound connections to the selected MXroute SMTP port and verify
   TLS certificate validation and authenticated delivery.

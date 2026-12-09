@@ -36,9 +36,9 @@ jobs:
         run: docker build -t keystone:ci .
       - name: Smoke test
         run: |
-          docker run -d --name keystone -p 8080:8080 keystone:ci
+          docker run -d --name keystone -p 9210:9210 keystone:ci
           for i in $(seq 1 20); do
-            curl -fsS http://localhost:8080/.well-known/openid-configuration && exit 0
+            curl -fsS http://localhost:9210/.well-known/openid-configuration && exit 0
             sleep 1
           done
           docker logs keystone; exit 1
