@@ -225,10 +225,6 @@ func TestPersonCohortAndAccountActions(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "super admin</span>") {
 		t.Fatalf("HTMX remove super admin: %d %s", w.Code, w.Body)
 	}
-	if err := store.setUserSuperAdmin(admin.ID, admin.ID, false); err == nil {
-		t.Fatal("removing the last active super admin succeeded")
-	}
-
 	targetCookie, _ := login(t, srv, store, otherAdmin.Email)
 	w = do(t, mux, request{method: http.MethodPost, path: fmt.Sprintf("/admin/users/%d/sign-out-everywhere", otherAdmin.ID), cookie: cookie,
 		form: url.Values{"csrf": {csrf}}})
@@ -237,5 +233,27 @@ func TestPersonCohortAndAccountActions(t *testing.T) {
 	}
 	if _, err := store.SessionByToken(targetCookie); err != ErrNotFound {
 		t.Fatalf("target session was not revoked: %v", err)
+	}
+
+	w = do(t, mux, request{method: http.MethodPost, path: fmt.Sprintf("/admin/users/%d/super-admin", otherAdmin.ID), cookie: cookie,
+		form: url.Values{"csrf": {csrf}, "enabled": {"false"}}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("remove other super admin: %d %s", w.Code, w.Body)
+	}
+	otherAdmin, err = store.UserByID(otherAdmin.ID)
+	if err != nil || otherAdmin.SuperAdmin {
+		t.Fatalf("other super admin removal not persisted: %+v %v", otherAdmin, err)
+	}
+	for _, htmx := range []bool{false, true} {
+		w = do(t, mux, request{method: http.MethodPost, path: fmt.Sprintf("/admin/users/%d/super-admin", admin.ID), cookie: cookie, htmx: htmx,
+			form: url.Values{"csrf": {csrf}, "enabled": {"false"}}})
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "at least one active super admin must remain") ||
+			htmx && w.Header().Get("HX-Retarget") != "#form-error" {
+			t.Fatalf("remove last super admin (HTMX=%v): %d %v %s", htmx, w.Code, w.Header(), w.Body)
+		}
+		admin, err = store.UserByID(admin.ID)
+		if err != nil || !admin.SuperAdmin {
+			t.Fatalf("last super admin removal persisted (HTMX=%v): %+v %v", htmx, admin, err)
+		}
 	}
 }
