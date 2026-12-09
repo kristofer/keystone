@@ -84,6 +84,13 @@ connections require TLS (STARTTLS on port 587 or implicit TLS on port 465).
 Without SMTP configuration, invite/reset messages remain visible as failed in
 the outbox. Sessions last seven days.
 
+To onboard a cohort, open **Cohorts**, select the cohort and choose **Import
+CSV**. Upload or paste UTF-8 CSV with `email,name` and an optional `role`
+(`student` by default, or `admin`), up to 100 rows and 128 KiB. Preview
+classifies new people, existing people, existing members and problem rows
+without saving changes. Confirm to add valid rows and queue invitations; the
+results page shows delivery status and lets you retry failed invitations.
+
 Configure both GitHub credentials and register the OAuth app callback as
 `<issuer>/github/callback` (for example `https://id.twinarrows.ai/github/callback`).
 Use a separate GitHub OAuth app for localhost development. Only the public

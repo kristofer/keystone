@@ -1,6 +1,9 @@
 {{define "content"}}
+<link rel="stylesheet" href="/static/app-setup.css">
+<script src="/static/app-setup.js" defer></script>
 <p>Apps use OAuth 2.0 / OpenID Connect to sign users in with Keystone.</p>
-<div id="created">{{with .Data.Created}}{{template "created-secret" .}}{{end}}</div>
+<div id="created">{{with .Data.Created}}{{template "created-secret" .Setup}}{{end}}</div>
+{{if not .Data.Created}}
 <ul id="clients">
   {{range .Data.Apps}}{{template "client-item" .}}{{end}}
 </ul>
@@ -20,6 +23,7 @@
   <button type="submit">Register app</button>
 </form>
 {{end}}
+{{end}}
 
 {{define "client-item"}}<li id="app-{{.App.ID}}">
   <strong>{{.App.Name}}</strong> · <code>{{.App.ID}}</code> · {{if .App.Confidential}}confidential{{else}}public{{end}} · {{if .App.Disabled}}disabled{{else}}active{{end}}
@@ -27,6 +31,17 @@
   {{if .App.HomeURL}}<p>Home URL: <a href="{{.App.HomeURL}}">{{.App.HomeURL}}</a></p>{{end}}
   {{if .App.Description}}<p>{{.App.Description}}</p>{{end}}
   <ul>{{range .App.RedirectURIs}}<li><code>{{.}}</code></li>{{end}}</ul>
+  {{if .App.Confidential}}
+  <details>
+    <summary>Rotate client secret</summary>
+    <p>Rotating immediately invalidates the current client secret. The replacement will not be available after this response.</p>
+    <form method="post" action="/admin/clients/{{.App.ID}}/secret" hx-post="/admin/clients/{{.App.ID}}/secret" hx-target="#created" hx-swap="innerHTML" class="card">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="check"><input type="checkbox" name="confirm" required> I understand the old secret stops working immediately.</label>
+      <button type="submit">Rotate secret</button>
+    </form>
+  </details>
+  {{end}}
   <details><summary>Edit app</summary>
     <form method="post" action="/admin/clients/{{.App.ID}}" hx-post="/admin/clients/{{.App.ID}}" hx-target="#app-{{.App.ID}}" hx-swap="outerHTML" class="card">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -41,8 +56,29 @@
 </li>{{end}}
 
 {{define "created-secret"}}<div class="flash" role="status">
-  <p>App <code>{{.App.ID}}</code> registered.</p>
-  {{if .Secret}}<p>Client secret (shown only once): <code>{{.Secret}}</code></p>{{end}}
+  {{if .Rotated}}<p>Client secret rotated. The old secret stops working immediately.</p>{{else}}<p>App <code>{{.App.ID}}</code> registered. Save these setup details now. {{if .Secret}}The secret cannot be viewed again.{{else}}Public apps do not have a client secret.{{end}}</p>{{end}}
+  <section id="app-setup" data-pending="true" aria-label="App setup">
+    <dl>
+      <dt>Issuer</dt><dd><code>{{.Issuer}}</code></dd>
+      <dt>Discovery URL</dt><dd><code>{{.DiscoveryURL}}</code></dd>
+      <dt>Client ID</dt><dd><code>{{.App.ID}}</code></dd>
+      {{if .Secret}}<dt>Client secret (shown only once)</dt><dd><div class="secret-copy"><input id="client-secret-{{.App.ID}}" type="text" readonly value="{{.Secret}}" aria-label="Client secret, shown only once"><button type="button" data-copy-target="client-secret-{{.App.ID}}">Copy</button></div><p id="secret-copy-status-{{.App.ID}}" role="status" aria-live="polite">Copy and save this secret now; it will not be stored in plaintext.</p></dd>{{end}}
+      <dt>Scopes</dt><dd><code>openid profile email cohorts</code></dd>
+    </dl>
+    <p>Environment:</p>
+    <pre>OIDC_ISSUER={{.Issuer}}
+OIDC_CLIENT_ID={{.App.ID}}{{if .Secret}}
+OIDC_CLIENT_SECRET={{.Secret}}{{end}}{{if .RedirectURL}}
+OIDC_REDIRECT_URL={{.RedirectURL}}{{end}}
+OIDC_SCOPES=openid profile email cohorts</pre>
+    <form method="post" action="/admin/clients/{{.App.ID}}/setup-done" hx-post="/admin/clients/{{.App.ID}}/setup-done" hx-target="#created" hx-swap="innerHTML" data-setup-ack>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="check"><input type="checkbox" name="saved" required> I've saved the setup details{{if .Secret}} and {{if .Rotated}}the replacement{{else}}the client{{end}} secret{{end}}.</label>
+      <button type="submit">{{if .Rotated}}I've saved the new secret{{else if .Secret}}I've saved the secret{{else}}I've saved the setup details{{end}}</button>
+    </form>
+  </section>
 </div>{{end}}
 
-{{define "client-created"}}{{template "client-item" .Item}}<div id="created" hx-swap-oob="true">{{template "created-secret" .}}</div>{{end}}
+{{define "client-created"}}{{template "client-item" .Item}}<div id="created" hx-swap-oob="true">{{template "created-secret" .Setup}}</div>{{end}}
+
+{{define "client-secret-rotated"}}{{template "created-secret" .}}{{end}}

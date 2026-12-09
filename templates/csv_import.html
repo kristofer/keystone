@@ -1,0 +1,42 @@
+{{define "content"}}<div id="csv-import">{{template "csv-import" .Data}}</div>{{end}}
+
+{{define "csv-import"}}
+<p><a href="/cohorts/{{.Cohort.ID}}">Back to {{.Cohort.Name}}</a></p>
+{{if eq .Stage "upload"}}
+<p>Upload or paste UTF-8 CSV with <code>email,name</code> and optional <code>role</code> (student or admin). Up to 100 rows and 128 KiB.</p>
+<form method="post" action="/cohorts/{{.Cohort.ID}}/import/preview" enctype="multipart/form-data" hx-post="/cohorts/{{.Cohort.ID}}/import/preview" hx-encoding="multipart/form-data" hx-target="#csv-import" hx-swap="innerHTML">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>CSV file <input type="file" name="file" accept=".csv,text/csv"></label>
+  <label>Or paste CSV <textarea name="csv" rows="10"></textarea></label>
+  <button type="submit">Preview</button>
+</form>
+{{else if eq .Stage "preview"}}
+<p>Nothing has been saved. Problem rows will be skipped; existing memberships and roles will not be changed.</p>
+<h2>New ({{len .New}})</h2>
+<ul>{{range .New}}<li>{{.Email}} — {{.Name}} ({{.Role}})</li>{{else}}<li>None</li>{{end}}</ul>
+<h2>Existing ({{len .Existing}})</h2>
+<ul>{{range .Existing}}<li>{{.Email}} — {{.Name}} ({{.Role}})</li>{{else}}<li>None</li>{{end}}</ul>
+<h2>Already a member ({{len .Already}})</h2>
+<ul>{{range .Already}}<li>{{.Email}} — no change</li>{{else}}<li>None</li>{{end}}</ul>
+<h2>Problems ({{len .Problems}})</h2>
+<ul>{{range .Problems}}<li>Line {{.Line}}: {{.Email}} — {{.Problem}}</li>{{else}}<li>None</li>{{end}}</ul>
+<form method="post" action="/cohorts/{{.Cohort.ID}}/import/confirm" hx-post="/cohorts/{{.Cohort.ID}}/import/confirm" hx-target="#csv-import">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="preview" value="{{.Preview}}">
+  <button type="submit">Confirm: invite {{len .New}} and add {{len .Existing}} people</button>
+</form>
+<p><a href="/cohorts/{{.Cohort.ID}}/import">Start over</a></p>
+{{else if eq .Stage "results"}}
+<h2>Import results</h2>
+<p>{{.Created}} invited · {{.Added}} existing people added · {{.Unchanged}} already members · {{.Skipped}} skipped</p>
+{{with .FailedRows}}<h3>Skipped rows (first 10)</h3><ul>{{range .}}<li>Line {{.Line}} — {{.Problem}}</li>{{end}}</ul>{{end}}
+<h3>Invitation delivery</h3>
+<p>Delivery is asynchronous; refresh to see updated status.</p>
+<ul>{{range .Messages}}<li>{{.Email}} — {{.Status}}
+  {{if eq .Status "failed"}}<form class="inline" method="post" action="/admin/settings/email/outbox/{{.ID}}/resend">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button type="submit">Resend</button>
+  </form>{{end}}</li>{{else}}<li>No new invitations.</li>{{end}}</ul>
+<p><a href="{{.ResultsURL}}">Refresh delivery status</a></p>
+{{end}}
+{{end}}

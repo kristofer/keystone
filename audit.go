@@ -129,10 +129,38 @@ func (s *Store) ListAuditEventsPage(page int) ([]AuditEvent, bool, error) {
 }
 
 func (s *Store) listAuditEvents(limit, offset int) ([]AuditEvent, error) {
-	rows, err := s.db.Query(`SELECT a.id, a.at, a.actor_user_id,
+	return s.listFilteredAuditEvents(limit, offset, "", "", "", "")
+}
+
+func (s *Store) listFilteredAuditEvents(limit, offset int, person, cohort, app, action string) ([]AuditEvent, error) {
+	query := `SELECT a.id, a.at, a.actor_user_id,
 		COALESCE(u.name, ''), COALESCE(u.email, ''), a.action, a.target_type, a.target_id, a.detail
 		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id
-		ORDER BY a.at DESC, a.id DESC LIMIT ? OFFSET ?`, limit, offset)
+		WHERE 1=1`
+	var args []any
+	if person != "" {
+		query += ` AND (a.actor_user_id = ? OR (a.target_type = 'user' AND a.target_id = ?) OR
+			(a.target_type = 'cohort_member' AND substr(a.target_id, instr(a.target_id, ':') + 1) = ?) OR
+			(a.target_type = 'client' AND instr(a.detail, ?) = 1))`
+		args = append(args, person, person, person, "user #"+person+":")
+	}
+	if cohort != "" {
+		query += ` AND ((a.target_type = 'cohort' AND a.target_id = ?) OR
+			(a.target_type = 'cohort_member' AND substr(a.target_id, 1, instr(a.target_id, ':') - 1) = ?) OR
+			(a.target_type = 'client' AND instr(a.detail, ?) = 1))`
+		args = append(args, cohort, cohort, "cohort #"+cohort+":")
+	}
+	if app != "" {
+		query += ` AND a.target_type = 'client' AND a.target_id = ?`
+		args = append(args, app)
+	}
+	if action != "" {
+		query += ` AND a.action = ?`
+		args = append(args, action)
+	}
+	query += ` ORDER BY a.at DESC, a.id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

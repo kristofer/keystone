@@ -109,6 +109,34 @@ func (s *Store) createApp(actor int64, name, redirects, homeURL, description str
 	return app, secret, nil
 }
 
+func (s *Store) rotateAppSecret(actor int64, id string) (App, string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return App{}, "", err
+	}
+	defer tx.Rollback()
+
+	app, err := scanApp(tx.QueryRow(`SELECT `+appColumns+` FROM clients WHERE id = ?`, id))
+	if err != nil {
+		return App{}, "", err
+	}
+	if !app.Confidential() {
+		return App{}, "", invalid("public apps do not have a client secret to rotate")
+	}
+	secret := randomToken()
+	if _, err := tx.Exec(`UPDATE clients SET secret_hash = ? WHERE id = ?`, hashToken(secret), id); err != nil {
+		return App{}, "", err
+	}
+	if err := recordAuditWithDetailAt(tx, &actor, "client_secret_rotated", "client", id, app.Name, s.now().Unix()); err != nil {
+		return App{}, "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return App{}, "", err
+	}
+	app.SecretHash = hashToken(secret)
+	return app, secret, nil
+}
+
 func (s *Store) updateApp(actor int64, id, name, redirects, homeURL, description string, disabled bool) (App, error) {
 	name, uris, homeURL, description, err := appValues(name, redirects, homeURL, description)
 	if err != nil {

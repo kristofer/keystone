@@ -1,4 +1,17 @@
 {{define "content"}}
+<form method="get" action="/admin/activity" class="card">
+  <label>Person <select name="person"><option value="">All people</option>
+    {{range .Data.Users}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) $.Data.Person}}selected{{end}}>{{.Name}} &lt;{{.Email}}&gt;</option>{{end}}
+  </select></label>
+  <label>Cohort <select name="cohort"><option value="">All cohorts</option>
+    {{range .Data.Cohorts}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) $.Data.Cohort}}selected{{end}}>{{.Name}}</option>{{end}}
+  </select></label>
+  <label>App <select name="app"><option value="">All apps</option>
+    {{range .Data.Apps}}<option value="{{.ID}}" {{if eq .ID $.Data.App}}selected{{end}}>{{.Name}}</option>{{end}}
+  </select></label>
+  <label>Action <input name="action" value="{{.Data.Action}}" placeholder="e.g. app_access_denied"></label>
+  <button type="submit">Filter</button> <a href="/admin/activity">Clear filters</a>
+</form>
 {{if .Data.Events}}
 <table>
   <thead>
@@ -19,6 +32,6 @@
 {{else}}
 <p>No activity recorded.</p>
 {{end}}
-{{if .Data.HasPrevious}}<a href="/admin/activity?page={{.Data.PreviousPage}}">Newer activity</a>{{end}}
-{{if .Data.HasNext}}<a href="/admin/activity?page={{.Data.NextPage}}">Older activity</a>{{end}}
+{{if .Data.HasPrevious}}<a href="{{.Data.PreviousURL}}">Newer activity</a>{{end}}
+{{if .Data.HasNext}}<a href="{{.Data.NextURL}}">Older activity</a>{{end}}
 {{end}}
