@@ -21,6 +21,9 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.PostFormValue("next"))
 	email := r.PostFormValue("email")
+	if !s.allowBrowserAttempt(w, r, LoginRateLimit, email, "login.html", "Sign in", map[string]string{"Next": next, "Email": email}) {
+		return
+	}
 	u, err := s.store.Authenticate(email, r.PostFormValue("password"))
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) {
@@ -35,19 +38,56 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.store.DeleteSession(c.Value)
 	}
-	raw, _, err := s.store.CreateSession(u.ID, sessionTTL)
+	raw, _, err := s.store.CreateLoginSession(u, sessionTTL)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			s.render(w, http.StatusUnauthorized, "login.html", pageData{
+				Title: "Sign in", Error: "Invalid email or password.",
+				Data: map[string]string{"Next": next, "Email": email},
+			})
+			return
+		}
 		status, msg := userMessage(err)
 		s.renderError(w, r, status, msg)
 		return
 	}
 	s.setSessionCookie(w, raw, int(sessionTTL.Seconds()))
+	if u.ForcePasswordChange {
+		http.Redirect(w, r, "/account/password", http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, u User, sess Session) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.store.DeleteSession(c.Value)
+	}
+	s.setSessionCookie(w, "", -1)
+	if isHTMX(r) {
+		w.Header().Set("HX-Redirect", "/login")
+		return
+	}
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func (s *Server) handleLogoutEverywhere(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	tx, err := s.store.db.Begin()
+	if err == nil {
+		defer tx.Rollback()
+		for _, table := range []string{"sessions", "tokens", "auth_codes"} {
+			if _, err = tx.Exec(`DELETE FROM `+table+` WHERE user_id = ?`, u.ID); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+	}
+	if err != nil {
+		status, msg := userMessage(err)
+		s.renderError(w, r, status, msg)
+		return
 	}
 	s.setSessionCookie(w, "", -1)
 	if isHTMX(r) {
@@ -64,13 +104,77 @@ func (s *Server) dashboard(w http.ResponseWriter, status int, u User, sess Sessi
 	if err != nil {
 		status, errMsg = userMessage(err)
 	}
-	p := newPage("Dashboard", u, sess, map[string]any{"Memberships": ms})
+	var rosters []membersData
+	seen := map[int64]bool{}
+	for _, m := range ms {
+		if m.Role == RoleAdmin {
+			roster, err := s.members(m.Cohort, sess)
+			if err != nil {
+				status, errMsg = userMessage(err)
+				break
+			}
+			rosters = append(rosters, roster)
+			seen[m.ID] = true
+		}
+	}
+	orgCohorts, err := s.orgAdminCohorts(u.ID)
+	if err != nil {
+		status, errMsg = userMessage(err)
+	} else {
+		for _, c := range orgCohorts {
+			if seen[c.ID] {
+				continue
+			}
+			roster, err := s.members(c, sess)
+			if err != nil {
+				status, errMsg = userMessage(err)
+				break
+			}
+			rosters = append(rosters, roster)
+		}
+	}
+	var available []App
+	apps, err := s.store.listApps()
+	if err != nil {
+		status, errMsg = userMessage(err)
+	} else {
+		for _, app := range apps {
+			allowed, _, err := checkAppAccess(s.store.db, u.ID, app.ID)
+			if err != nil {
+				status, errMsg = userMessage(err)
+				break
+			}
+			if allowed {
+				available = append(available, app)
+			}
+		}
+	}
+	p := newPage("My account", u, sess, map[string]any{"Memberships": ms, "Rosters": rosters, "Apps": available})
 	p.Error, p.Flash = errMsg, flash
 	s.render(w, status, "dashboard.html", p)
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, u User, sess Session) {
 	s.dashboard(w, http.StatusOK, u, sess, "", "")
+}
+
+func (s *Server) orgAdminCohorts(userID int64) ([]Cohort, error) {
+	rows, err := s.store.db.Query(`SELECT `+cohortCols+` FROM cohorts c
+		JOIN orgs o ON o.id = c.org_id JOIN org_admins a ON a.org_id = o.id
+		WHERE a.user_id = ? ORDER BY o.slug, c.slug`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cohorts []Cohort
+	for rows.Next() {
+		c, err := scanCohort(rows)
+		if err != nil {
+			return nil, err
+		}
+		cohorts = append(cohorts, c)
+	}
+	return cohorts, rows.Err()
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u User, sess Session) {
@@ -96,6 +200,14 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	s.dashboard(w, http.StatusOK, u, sess, "", "Password changed.")
+}
+
+func (s *Server) handlePasswordForm(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	p := newPage("Change password", u, sess, nil)
+	if u.ForcePasswordChange {
+		p.Flash = "Your temporary password must be changed before continuing."
+	}
+	s.render(w, http.StatusOK, "password.html", p)
 }
 
 // formResult finishes a create/update form: HTMX requests get a fragment,
@@ -139,7 +251,7 @@ func (s *Server) handleOrgs(w http.ResponseWriter, r *http.Request, u User, sess
 }
 
 func (s *Server) handleCreateOrg(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	org, err := s.store.CreateOrg(r.PostFormValue("slug"), r.PostFormValue("name"))
+	org, err := s.store.CreateOrgWithAudit(u.ID, r.PostFormValue("slug"), r.PostFormValue("name"))
 	s.formResult(w, r, err, func(status int, msg string) { s.showOrgs(w, status, u, sess, msg) },
 		"orgs.html", "org-item", org, "/admin/orgs")
 }
@@ -160,7 +272,11 @@ func (s *Server) showOrg(w http.ResponseWriter, r *http.Request, status int, u U
 	if err != nil {
 		status, errMsg = userMessage(err)
 	}
-	p := newPage(org.Name, u, sess, map[string]any{"Org": org, "Cohorts": cohorts})
+	admins, err := s.store.OrgAdmins(id)
+	if err != nil {
+		status, errMsg = userMessage(err)
+	}
+	p := newPage(org.Name, u, sess, map[string]any{"Org": org, "Cohorts": cohorts, "OrgAdmins": admins, "CSRF": sess.CSRF})
 	p.Error = errMsg
 	s.render(w, status, "org.html", p)
 }
@@ -175,7 +291,7 @@ func (s *Server) handleCreateCohort(w http.ResponseWriter, r *http.Request, u Us
 		s.renderError(w, r, http.StatusNotFound, "Organization not found.")
 		return
 	}
-	c, err := s.store.CreateCohort(id, r.PostFormValue("slug"), r.PostFormValue("name"))
+	c, err := s.store.CreateCohortWithAudit(u.ID, id, r.PostFormValue("slug"), r.PostFormValue("name"))
 	if errors.Is(err, ErrNotFound) {
 		s.renderError(w, r, http.StatusNotFound, "Organization not found.")
 		return
@@ -197,56 +313,29 @@ func (s *Server) showUsers(w http.ResponseWriter, status int, u User, sess Sessi
 }
 
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	s.showUsers(w, http.StatusOK, u, sess, "")
+	s.showPeople(w, r, http.StatusOK, u, sess, "")
 }
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	nu, err := s.store.CreateUser(r.PostFormValue("email"), r.PostFormValue("name"), r.PostFormValue("password"),
-		r.PostFormValue("super_admin") == "on")
+	err := error(nil)
+	if r.PostFormValue("password") != "" {
+		err = invalid("new users set their own password from the email invitation")
+	}
+	var nu User
+	if err == nil {
+		nu, err = s.store.createInvitedUserWithAudit(u.ID, r.PostFormValue("email"), r.PostFormValue("name"),
+			r.PostFormValue("super_admin") == "on")
+	}
+	if err == nil {
+		s.dispatchOutbox(nu.outboxID)
+	}
 	s.formResult(w, r, err, func(status int, msg string) { s.showUsers(w, status, u, sess, msg) },
 		"users.html", "user-item", nu, "/admin/users")
 }
 
-// ---- super admin: OAuth clients ----
+// ---- cohort rosters (super admins and instructors) ----
 
-func (s *Server) showClients(w http.ResponseWriter, status int, u User, sess Session, errMsg string, created map[string]any) {
-	clients, err := s.store.ListClients()
-	if err != nil {
-		status, errMsg = userMessage(err)
-	}
-	p := newPage("OAuth clients", u, sess, map[string]any{"Clients": clients, "Created": created})
-	p.Error = errMsg
-	s.render(w, status, "clients.html", p)
-}
-
-func (s *Server) handleClients(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	s.showClients(w, http.StatusOK, u, sess, "", nil)
-}
-
-func (s *Server) handleCreateClient(w http.ResponseWriter, r *http.Request, u User, sess Session) {
-	c, secret, err := s.store.CreateClient(r.PostFormValue("name"), r.PostFormValue("redirect_uris"),
-		r.PostFormValue("type") != "public")
-	if err != nil {
-		status, msg := userMessage(err)
-		if isHTMX(r) {
-			s.htmxError(w, status, msg)
-			return
-		}
-		s.showClients(w, status, u, sess, msg, nil)
-		return
-	}
-	// The secret is shown exactly once, so render instead of redirecting.
-	created := map[string]any{"Client": c, "Secret": secret}
-	if isHTMX(r) {
-		s.execute(w, http.StatusOK, "clients.html", "client-created", created)
-		return
-	}
-	s.showClients(w, http.StatusCreated, u, sess, "", created)
-}
-
-// ---- cohort administration (super admins and cohort admins) ----
-
-// cohortForAdmin loads the cohort in the path and checks that u may manage it.
+// cohortForAdmin loads the cohort in the path and checks that u may view it.
 func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) (Cohort, bool) {
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -261,27 +350,46 @@ func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) 
 	}
 	if !u.SuperAdmin {
 		role, err := s.store.MemberRole(c.ID, u.ID)
-		if err != nil || role != RoleAdmin {
-			s.renderError(w, r, http.StatusForbidden, "Only cohort admins can manage this cohort.")
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			status, msg := userMessage(err)
+			s.renderError(w, r, status, msg)
 			return Cohort{}, false
+		}
+		if role != RoleAdmin {
+			var orgAdmin bool
+			err = s.store.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM org_admins WHERE org_id = ? AND user_id = ?)`, c.OrgID, u.ID).Scan(&orgAdmin)
+			if err != nil {
+				status, msg := userMessage(err)
+				s.renderError(w, r, status, msg)
+				return Cohort{}, false
+			}
+			if !orgAdmin {
+				s.renderError(w, r, http.StatusForbidden, "Only instructors can view this roster.")
+				return Cohort{}, false
+			}
 		}
 	}
 	return c, true
 }
 
 type membersData struct {
-	Cohort  Cohort
-	Members []Member
-	CSRF    string
+	Cohort       Cohort
+	Members      []cohortRosterMember
+	CSRF         string
+	CanEdit      bool
+	Archived     bool
+	Accepted     int
+	NotConnected int
+	Apps         []cohortApp
 }
 
 func (s *Server) members(c Cohort, sess Session) (membersData, error) {
-	ms, err := s.store.ListMembers(c.ID)
-	return membersData{Cohort: c, Members: ms, CSRF: sess.CSRF}, err
+	return s.cohortRosterData(c, sess.CSRF)
 }
 
 func (s *Server) showCohort(w http.ResponseWriter, status int, c Cohort, u User, sess Session, errMsg string) {
 	md, err := s.members(c, sess)
+	md.CanEdit = u.SuperAdmin
 	if err != nil {
 		status, errMsg = userMessage(err)
 	}
@@ -301,6 +409,7 @@ func (s *Server) handleCohort(w http.ResponseWriter, r *http.Request, u User, se
 func (s *Server) membersResult(w http.ResponseWriter, r *http.Request, c Cohort, u User, sess Session, err error) {
 	if err == nil && isHTMX(r) {
 		md, lerr := s.members(c, sess)
+		md.CanEdit = u.SuperAdmin
 		if lerr == nil {
 			s.execute(w, http.StatusOK, "cohort.html", "members", md)
 			return
@@ -314,38 +423,68 @@ func (s *Server) membersResult(w http.ResponseWriter, r *http.Request, c Cohort,
 // handleAddMember adds an existing user (by email) to the cohort, or creates
 // the account first when a name and initial password are supplied.
 func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	if !u.SuperAdmin {
+		s.renderError(w, r, http.StatusForbidden, "Only super admins can edit rosters.")
+		return
+	}
 	c, ok := s.cohortForAdmin(w, r, u)
 	if !ok {
+		return
+	}
+	if s.cohortIsArchived(c.ID) {
+		s.membersResult(w, r, c, u, sess, invalid("archived cohorts are read-only"))
 		return
 	}
 	role := r.PostFormValue("role")
 	err := validRole(role)
 	var member User
+	memberCreated := false
 	if err == nil {
 		member, err = s.store.UserByEmail(r.PostFormValue("email"))
 		if errors.Is(err, ErrNotFound) {
-			if r.PostFormValue("name") == "" && r.PostFormValue("password") == "" {
-				err = invalid("no account exists for that email; enter a name and initial password to create one")
+			if r.PostFormValue("name") == "" {
+				err = invalid("no account exists for that email; enter a name to send an invite")
+			} else if r.PostFormValue("password") != "" {
+				err = invalid("new members set their own password from the email invitation")
 			} else {
-				member, err = s.store.CreateUser(r.PostFormValue("email"), r.PostFormValue("name"), r.PostFormValue("password"), false)
+				member, err = s.store.createInvitedMemberWithAudit(u.ID, r.PostFormValue("email"),
+					r.PostFormValue("name"), c.ID, role, c.Name)
+				memberCreated = err == nil
+				if err == nil {
+					s.dispatchOutbox(member.outboxID)
+				}
 			}
 		}
 	}
-	if err == nil {
-		err = s.store.SetMember(c.ID, member.ID, role)
+	if err == nil && !memberCreated {
+		detail := member.Name + " <" + member.Email + "> set to " + role + " in " + c.Name
+		err = s.store.SetMemberWithAudit(u.ID, c.ID, member.ID, role, detail)
 	}
 	s.membersResult(w, r, c, u, sess, err)
 }
 
 func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	if !u.SuperAdmin {
+		s.renderError(w, r, http.StatusForbidden, "Only super admins can edit rosters.")
+		return
+	}
 	c, ok := s.cohortForAdmin(w, r, u)
 	if !ok {
+		return
+	}
+	if s.cohortIsArchived(c.ID) {
+		s.membersResult(w, r, c, u, sess, invalid("archived cohorts are read-only"))
 		return
 	}
 	uid, ok := pathID(r, "uid")
 	var err error = ErrNotFound
 	if ok {
-		err = s.store.RemoveMember(c.ID, uid)
+		member, memberErr := s.store.UserByID(uid)
+		detail := "User removed from " + c.Name
+		if memberErr == nil {
+			detail = member.Name + " <" + member.Email + "> removed from " + c.Name
+		}
+		err = s.store.RemoveMemberWithAudit(u.ID, c.ID, uid, detail)
 	}
 	s.membersResult(w, r, c, u, sess, err)
 }

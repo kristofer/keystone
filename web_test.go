@@ -182,7 +182,7 @@ func TestAdminPagesRequireSuperAdmin(t *testing.T) {
 		}
 	}
 	w := do(t, srv, request{method: "POST", path: "/admin/users", cookie: cookie,
-		form: url.Values{"csrf": {csrf}, "email": {"x@example.com"}, "name": {"X"}, "password": {"password123"}, "super_admin": {"on"}}})
+		form: url.Values{"csrf": {csrf}, "email": {"x@example.com"}, "name": {"X"}, "super_admin": {"on"}}})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("non-admin created a user: %d", w.Code)
 	}
@@ -197,19 +197,27 @@ func TestSuperAdminCreatesUsersAndClients(t *testing.T) {
 	cookie, csrf := login(t, srv, store, "root@example.com")
 
 	w := do(t, srv, request{method: "POST", path: "/admin/users", cookie: cookie,
-		form: url.Values{"csrf": {csrf}, "email": {"grace@example.com"}, "name": {"Grace"}, "password": {"password123"}}})
+		form: url.Values{"csrf": {csrf}, "email": {"grace@example.com"}, "name": {"Grace"}}})
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("create user: %d %s", w.Code, w.Body)
 	}
+	grace, err := store.UserByEmail("grace@example.com")
+	if err != nil || grace.Status != "invited" || grace.PasswordHash != "" {
+		t.Fatalf("admin-created user = %+v, %v; want invited without admin-set password", grace, err)
+	}
+	var inviteCount int
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM email_outbox WHERE user_id = ? AND template = 'invite'`, grace.ID).Scan(&inviteCount); err != nil || inviteCount != 1 {
+		t.Fatalf("admin invite outbox rows = %d, %v; want one", inviteCount, err)
+	}
 	w = do(t, srv, request{method: "POST", path: "/admin/users", cookie: cookie,
-		form: url.Values{"csrf": {csrf}, "email": {"not-an-email"}, "name": {"X"}, "password": {"password123"}}})
+		form: url.Values{"csrf": {csrf}, "email": {"not-an-email"}, "name": {"X"}}})
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "valid email") {
 		t.Fatalf("invalid email: %d", w.Code)
 	}
 	w = do(t, srv, request{method: "POST", path: "/admin/users", cookie: cookie, htmx: true,
-		header: map[string]string{"X-CSRF-Token": csrf}, form: url.Values{"email": {"h@example.com"}, "name": {"H"}, "password": {"short"}}})
-	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "at least 8") {
-		t.Fatalf("short password htmx: %d %s", w.Code, w.Body)
+		header: map[string]string{"X-CSRF-Token": csrf}, form: url.Values{"email": {"h@example.com"}}})
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "name must") {
+		t.Fatalf("invalid HTMX invitation: %d %s", w.Code, w.Body)
 	}
 
 	w = do(t, srv, request{method: "POST", path: "/admin/clients", cookie: cookie, form: url.Values{
@@ -237,7 +245,7 @@ func TestSuperAdminCreatesUsersAndClients(t *testing.T) {
 	}
 }
 
-func TestCohortAdminManagesMembers(t *testing.T) {
+func TestSuperAdminManagesMembers(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	org, _ := store.CreateOrg("codehavn", "CodeHavn")
 	java, _ := store.CreateCohort(org.ID, "java-2026", "Java 2026")
@@ -261,9 +269,12 @@ func TestCohortAdminManagesMembers(t *testing.T) {
 		t.Fatalf("other cohort: %d", w.Code)
 	}
 
+	mustUser(t, store, "root@example.com", true)
+	cookie, csrf = login(t, srv, store, "root@example.com")
+
 	// Create a brand-new student account via a normal form post.
 	w = do(t, srv, request{method: "POST", path: cohortPath + "/members", cookie: cookie, form: url.Values{
-		"csrf": {csrf}, "email": {"new@example.com"}, "name": {"Newbie"}, "password": {"password123"}, "role": {"student"}}})
+		"csrf": {csrf}, "email": {"new@example.com"}, "name": {"Newbie"}, "role": {"student"}}})
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != cohortPath {
 		t.Fatalf("add new member: %d %s", w.Code, w.Body)
 	}
@@ -275,7 +286,7 @@ func TestCohortAdminManagesMembers(t *testing.T) {
 		t.Fatalf("htmx add existing: %d %s", w.Code, w.Body)
 	}
 	if _, err := store.Authenticate("ada@example.com", "password123"); err != nil {
-		t.Fatal("cohort admin must not change an existing user's password")
+		t.Fatal("roster management must not change an existing user's password")
 	}
 	ms, _ := store.Memberships(existing.ID)
 	if len(ms) != 2 {
@@ -294,6 +305,24 @@ func TestCohortAdminManagesMembers(t *testing.T) {
 		t.Fatalf("bad role: %d", w.Code)
 	}
 
+	// New people remain invited until they accept a single-use email token.
+	newUser, err := store.UserByEmail("new@example.com")
+	if err != nil || newUser.Status != "invited" || newUser.PasswordHash != "" {
+		t.Fatalf("new member account = %+v, %v; want invited with no password", newUser, err)
+	}
+	var queued int
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM email_outbox WHERE user_id = ? AND template = 'invite'`, newUser.ID).Scan(&queued); err != nil || queued != 1 {
+		t.Fatalf("invite outbox rows = %d, %v; want one", queued, err)
+	}
+	token, err := store.createEmailToken(newUser.ID, "invite", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = do(t, srv, request{method: "POST", path: "/set-password", form: url.Values{
+		"token": {token}, "password": {"password123"}, "confirm_password": {"password123"}}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("accept invite: %d %s", w.Code, w.Body)
+	}
 	// The new student can sign in and sees the cohort, but cannot manage it.
 	stuCookie, stuCSRF := login(t, srv, store, "new@example.com")
 	_ = stuCSRF
@@ -311,7 +340,6 @@ func TestCohortAdminManagesMembers(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "ada@example.com") {
 		t.Fatalf("htmx remove: %d %s", w.Code, w.Body)
 	}
-	newUser, _ := store.UserByEmail("new@example.com")
 	w = do(t, srv, request{method: "POST", path: cohortPath + "/members/" + strconv.FormatInt(newUser.ID, 10) + "/remove",
 		cookie: cookie, form: url.Values{"csrf": {csrf}}})
 	if w.Code != http.StatusSeeOther {

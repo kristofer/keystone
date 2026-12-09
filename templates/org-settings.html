@@ -1,0 +1,46 @@
+{{define "content"}}
+<p><a href="/admin/orgs/{{.Data.Org.ID}}">Back to organization</a></p>
+<div id="org-settings">{{template "org-settings" .Data}}</div>
+{{end}}
+
+{{define "org-settings"}}
+<form method="post" action="/admin/orgs/{{.Org.ID}}/settings" hx-post="/admin/orgs/{{.Org.ID}}/settings" hx-target="#org-settings" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Name <input name="name" value="{{.Org.Name}}" required maxlength="200"></label>
+  <label>Slug <input name="slug" value="{{.Org.Slug}}" required pattern="[a-z0-9][a-z0-9\-]{0,62}" {{if .Locked}}readonly{{end}}></label>
+  {{if .Locked}}<p>The slug is locked because this organization has cohorts.</p>{{end}}
+  <button type="submit">Save organization</button>
+</form>
+<h2>Archived cohorts</h2>
+{{with .Archived}}<ul>{{range .}}<li><a href="/admin/cohorts/{{.ID}}/settings">{{.Name}}</a> <code>{{.Slug}}</code></li>{{end}}</ul>{{else}}<p>No archived cohorts.</p>{{end}}
+<section aria-labelledby="org-admins-heading">
+  <h2 id="org-admins-heading">Organization administrators</h2>
+  {{with .Admins}}
+  <ul>
+    {{range .}}
+    <li>
+      <a href="/admin/users/{{.ID}}">{{.Name}}</a> &lt;{{.Email}}&gt;
+      <form method="post" action="/admin/orgs/{{$.Org.ID}}/admins/{{.ID}}/remove"
+        hx-post="/admin/orgs/{{$.Org.ID}}/admins/{{.ID}}/remove" hx-target="#org-settings" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit">Remove administrator</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p>No organization administrators.</p>{{end}}
+  {{if .AvailableAdmins}}
+  <form method="post" action="/admin/orgs/{{.Org.ID}}/admins"
+    hx-post="/admin/orgs/{{.Org.ID}}/admins" hx-target="#org-settings" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Person
+      <select name="email" required>
+        <option value="">Choose a person</option>
+        {{range .AvailableAdmins}}<option value="{{.Email}}">{{.Name}} &lt;{{.Email}}&gt; ({{.Status}})</option>{{end}}
+      </select>
+    </label>
+    <button type="submit">Add administrator</button>
+  </form>
+  {{else}}<p>Every existing person is already an administrator.</p>{{end}}
+</section>
+{{end}}

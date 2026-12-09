@@ -1,0 +1,13 @@
+{{define "content"}}
+<p><a href="/admin/settings/email">Email settings and outbox</a></p>
+<h2>Super admins</h2>
+<ul>{{range .Data.Admins}}<li><a href="/admin/users/{{.ID}}">{{.Name}} &lt;{{.Email}}&gt;</a></li>{{else}}<li>No super admins.</li>{{end}}</ul>
+<p>Manage super-admin status from a person's page.</p>
+<h2>Provider configuration</h2>
+<dl>
+<dt>Issuer URL</dt><dd><code>{{.Data.Issuer}}</code></dd>
+<dt>Discovery URL</dt><dd><code>{{.Data.Discovery}}</code></dd>
+<dt>Signing key ID</dt><dd><code>{{.Data.KeyID}}</code></dd>
+<dt>GitHub OAuth</dt><dd>{{if .Data.GitHubConfigured}}Configured{{else}}Not configured{{end}}</dd>
+</dl>
+{{end}}

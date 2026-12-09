@@ -14,8 +14,9 @@
   {{with .User}}
   <nav>
     <a href="/">Dashboard</a>
-    {{if .SuperAdmin}}<a href="/admin/orgs">Organizations</a> <a href="/admin/users">Users</a> <a href="/admin/clients">Clients</a>{{end}}
+    {{if .SuperAdmin}}<a href="/admin/users">People</a> <a href="/admin/cohorts">Cohorts</a> <a href="/admin/clients">Apps</a> <a href="/admin/orgs">Organizations</a> <a href="/admin/activity">Activity</a> <a href="/admin/settings">Settings</a>{{end}}
   </nav>
+  {{if .SuperAdmin}}<form method="get" action="/admin/users" class="inline"><label>Search people <input type="search" name="q" placeholder="Name, email or GitHub"></label><button type="submit">Search</button></form>{{end}}
   <form method="post" action="/logout" class="inline">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <span>{{.Email}}</span> <button type="submit">Sign out</button>

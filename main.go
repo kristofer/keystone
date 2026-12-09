@@ -1,6 +1,6 @@
-// Command keystone is a small OpenID Connect identity provider for CodeHavn
-// applications. It manages organizations, cohorts (course offerings), their
-// students and admins, and issues OAuth 2.0 / OIDC tokens describing them.
+// Command keystone is a small OpenID Connect identity provider for applications.
+// It manages organizations, cohorts (course offerings), their students and
+// admins, and issues OAuth 2.0 / OIDC tokens describing them.
 package main
 
 import (
@@ -59,6 +59,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("start: %v", err)
 	}
+	srv.startEmailDeliveryWorker()
 	go func() {
 		for range time.Tick(10 * time.Minute) {
 			if err := store.PurgeExpired(); err != nil {

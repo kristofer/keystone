@@ -1,14 +1,23 @@
 {{define "content"}}
 <p>Signed in as <strong>{{.User.Name}}</strong> ({{.User.Email}}){{if .User.SuperAdmin}} · <span class="badge">super admin</span>{{end}}</p>
+<h2>My apps</h2>
+{{with .Data.Apps}}<ul>{{range .}}<li class="card">{{if .HomeURL}}<a href="{{.HomeURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Description}}<p>{{.}}</p>{{end}}</li>{{end}}</ul>{{else}}<p>No apps available yet.</p>{{end}}
+<h2>Profile</h2>
+<p><a href="/profile">Edit profile or connect GitHub</a></p>
 <h2>Your cohorts</h2>
 {{with .Data.Memberships}}
 <ul>
   {{range .}}
   <li>{{.OrgName}} / {{.Name}} <span class="badge">{{.Role}}</span>
-    {{if or (eq .Role "admin") $.User.SuperAdmin}}<a href="/cohorts/{{.ID}}">Manage</a>{{end}}</li>
+    {{if or (eq .Role "admin") $.User.SuperAdmin}}<a href="/cohorts/{{.ID}}">View roster</a>{{end}}</li>
   {{end}}
 </ul>
 {{else}}<p>You are not enrolled in any cohorts yet.</p>{{end}}
+
+{{range .Data.Rosters}}
+<h3>{{.Cohort.OrgName}} / {{.Cohort.Name}} roster</h3>
+<ul>{{range .Members}}<li>{{.Name}} &lt;{{.Email}}&gt; <span class="badge">{{.Role}}</span></li>{{end}}</ul>
+{{end}}
 
 <h2>Change password</h2>
 <form method="post" action="/account/password" hx-post="/account/password" hx-target="#password-result" class="card">
@@ -17,6 +26,10 @@
   <label>New password <input type="password" name="new_password" required minlength="8" autocomplete="new-password"></label>
   <button type="submit">Change password</button>
   <p id="password-result" role="status"></p>
+</form>
+<form method="post" action="/account/logout-everywhere">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit">Sign out everywhere</button>
 </form>
 {{end}}
 

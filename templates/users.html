@@ -1,16 +1,127 @@
 {{define "content"}}
-<ul id="users">
-  {{range .Data.Users}}{{template "user-item" .}}{{end}}
-</ul>
-<h2>New user</h2>
+{{if .Data.PeopleUX}}
+  <h1>People</h1>
+  <p><a href="/admin/cohorts">Import CSV</a></p>
+  {{template "people-filters" .Data}}
+  {{template "people-results" .Data}}
+{{else}}
+  <h1>People</h1>
+  <table>
+    <thead><tr><th>Name</th><th>Email</th><th>GitHub</th><th>Cohorts</th><th>Status</th><th>Last sign-in</th></tr></thead>
+    <tbody id="users">{{range .Data.Users}}{{template "user-item" .}}{{end}}</tbody>
+  </table>
+{{end}}
+<h2>Add person</h2>
+<p>New accounts are invited to set their own password. Delivery failures appear in <a href="/admin/settings/email">Email settings</a> and can be resent.</p>
 <form method="post" action="/admin/users" hx-post="/admin/users" hx-target="#users" hx-swap="beforeend" class="card">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label>Email <input type="email" name="email" required></label>
   <label>Name <input name="name" required maxlength="200"></label>
-  <label>Initial password <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
   <label class="check"><input type="checkbox" name="super_admin"> Super admin</label>
-  <button type="submit">Create user</button>
+  <button type="submit">Create person and send invite</button>
 </form>
 {{end}}
 
-{{define "user-item"}}<li>{{.Name}} &lt;{{.Email}}&gt;{{if .SuperAdmin}} <span class="badge">super admin</span>{{end}}</li>{{end}}
+{{define "people-filters"}}
+<form id="people-filters" method="get" action="/admin/users"
+  hx-get="/admin/users" hx-target="#people-results" hx-trigger="keyup changed delay:300ms from:input[name=q], change">
+  <label>Search people
+    <input type="search" name="q" value="{{.Query.Search}}" maxlength="200" placeholder="Name, email or GitHub">
+  </label>
+  <label>Status
+    <select name="status">
+      <option value="">All statuses</option>
+      <option value="active" {{if eq .Query.Status "active"}}selected{{end}}>Active</option>
+      <option value="invited" {{if eq .Query.Status "invited"}}selected{{end}}>Invited</option>
+      <option value="disabled" {{if eq .Query.Status "disabled"}}selected{{end}}>Disabled</option>
+    </select>
+  </label>
+  <label>Organization
+    <select name="org">
+      <option value="">All organizations</option>
+      {{range .Orgs}}<option value="{{.ID}}" {{if eq $.Query.Org (printf "%d" .ID)}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label>Cohort
+    <select name="cohort">
+      <option value="">All cohorts</option>
+      {{range .Cohorts}}<option value="{{.ID}}" {{if eq $.Query.Cohort (printf "%d" .ID)}}selected{{end}}>{{.OrgName}} / {{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label>App
+    <select name="app">
+      <option value="">Any app</option>
+      {{range .Apps}}<option value="{{.ID}}" {{if eq $.Query.App .ID}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label>App access
+    <select name="app_access">
+      <option value="">Any access status</option>
+      <option value="has" {{if eq .Query.AppAccess "has"}}selected{{end}}>Can open an app</option>
+      <option value="none" {{if eq .Query.AppAccess "none"}}selected{{end}}>Cannot open selected apps</option>
+    </select>
+  </label>
+  <label>Profile
+    <select name="profile">
+      <option value="">All profiles</option>
+      <option value="incomplete" {{if eq .Query.Profile "incomplete"}}selected{{end}}>GitHub incomplete</option>
+    </select>
+  </label>
+  <label>Sign-in
+    <select name="sign_in">
+      <option value="">All sign-in history</option>
+      <option value="never" {{if eq .Query.SignIn "never"}}selected{{end}}>Never signed in</option>
+    </select>
+  </label>
+  <label>Sort
+    <select name="sort">
+      {{range .SortLinks}}<option value="{{.Sort}}" {{if eq $.Query.Sort .Sort}}selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  <label>Direction
+    <select name="direction">
+      <option value="asc" {{if eq .Query.Direction "asc"}}selected{{end}}>Ascending</option>
+      <option value="desc" {{if eq .Query.Direction "desc"}}selected{{end}}>Descending</option>
+    </select>
+  </label>
+  <button type="submit">Filter</button>
+</form>
+{{end}}
+
+{{define "people-results"}}
+<section id="people-results" aria-live="polite">
+  <p>{{.Total}} people</p>
+  <table>
+    <thead><tr>
+      {{range .SortLinks}}<th><a href="{{.URL}}">{{.Label}}{{.Arrow}}</a></th>{{end}}
+    </tr></thead>
+    <tbody id="users">
+      {{range .Rows}}{{template "people-row" .}}{{else}}
+      <tr><td colspan="6">No people match these filters. Try changing the search or filters, or add a person below.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{define "people-row"}}
+<tr>
+  <td><a href="/admin/users/{{.User.ID}}">{{.User.Name}}</a>{{if .User.SuperAdmin}} <span class="badge">super admin</span>{{end}}</td>
+  <td>{{.User.Email}}</td>
+  <td>{{if .User.GitHub}}<a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a>{{else}}—{{end}}</td>
+  <td>{{if .Cohorts}}{{.Cohorts}}{{else}}—{{end}}</td>
+  <td><span class="badge">{{.User.Status}}</span></td>
+  <td>{{.LastLogin}}</td>
+</tr>
+{{end}}
+
+{{define "user-item"}}
+<tr>
+  <td><a href="/admin/users/{{.ID}}">{{.Name}}</a>{{if .SuperAdmin}} <span class="badge">super admin</span>{{end}}</td>
+  <td>{{.Email}}</td>
+  <td>{{if .GitHub}}<a href="https://github.com/{{.GitHub}}">{{.GitHub}}</a>{{else}}—{{end}}</td>
+  <td>—</td>
+  <td><span class="badge">{{.Status}}</span></td>
+  <td>Never</td>
+</tr>
+{{end}}

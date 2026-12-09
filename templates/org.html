@@ -1,5 +1,7 @@
 {{define "content"}}
 <p>Organization <code>{{.Data.Org.Slug}}</code> · <a href="/admin/orgs">All organizations</a></p>
+<p><a href="/admin/orgs/{{.Data.Org.ID}}/settings">Organization settings and archived cohorts</a></p>
+<section id="org-admins">{{template "org-admins" .Data}}</section>
 <h2>Cohorts</h2>
 <ul id="cohorts">
   {{range .Data.Cohorts}}{{template "cohort-item" .}}{{end}}
@@ -10,6 +12,32 @@
   <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="java-2026-spring"></label>
   <label>Name <input name="name" required maxlength="200" placeholder="Java · Spring 2026"></label>
   <button type="submit">Create cohort</button>
+</form>
+{{end}}
+
+{{define "org-admins"}}
+<h2>Organization administrators</h2>
+{{with .OrgAdmins}}
+<ul>
+  {{range .}}
+  <li>
+    <a href="/admin/users/{{.ID}}">{{.Name}}</a> &lt;{{.Email}}&gt;
+    <form method="post" action="/admin/orgs/{{$.Org.ID}}/admins/{{.ID}}/remove"
+      {{if $.CSRF}}hx-post="/admin/orgs/{{$.Org.ID}}/admins/{{.ID}}/remove" hx-target="#org-admins" hx-swap="innerHTML"{{end}} class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="return_to" value="org">
+      <button type="submit">Remove administrator</button>
+    </form>
+  </li>
+  {{end}}
+</ul>
+{{else}}<p>No organization administrators.</p>{{end}}
+<form method="post" action="/admin/orgs/{{.Org.ID}}/admins"
+  {{if .CSRF}}hx-post="/admin/orgs/{{.Org.ID}}/admins" hx-target="#org-admins" hx-swap="innerHTML"{{end}} class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="return_to" value="org">
+  <label>Person email <input type="email" name="email" required></label>
+  <button type="submit">Add administrator</button>
 </form>
 {{end}}
 

@@ -1,32 +1,114 @@
 {{define "content"}}
-<p>{{.Data.Cohort.OrgName}} · cohort <code>{{.Data.Cohort.Slug}}</code></p>
-<h2>Members</h2>
+<p>{{.Data.Cohort.OrgName}} · cohort <code>{{.Data.Cohort.Slug}}</code>{{if .Data.Archived}} · <span class="badge">Archived</span>{{end}}</p>
+{{if .User.SuperAdmin}}
+<p><a href="/admin/cohorts/{{.Data.Cohort.ID}}/settings">Cohort settings</a>{{if not .Data.Archived}} · <a href="/cohorts/{{.Data.Cohort.ID}}/import">Import CSV</a>{{end}}</p>
+{{end}}
 <div id="members">{{template "members" .Data}}</div>
-<h2>Add or update a member</h2>
+{{if .User.SuperAdmin}}
+{{if not .Data.Archived}}
+<h2>Add a member</h2>
 <form method="post" action="/cohorts/{{.Data.Cohort.ID}}/members" hx-post="/cohorts/{{.Data.Cohort.ID}}/members" hx-target="#members" class="card">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label>Email <input type="email" name="email" required></label>
-  <label>Role
-    <select name="role">
-      <option value="student">Student</option>
-      <option value="admin">Cohort admin</option>
-    </select>
+  <label>Email
+    <input type="email" name="email" list="member-options" required autocomplete="email"
+      hx-get="/cohorts/{{.Data.Cohort.ID}}/member-suggestions" hx-trigger="input changed delay:250ms" hx-target="#member-lookup">
   </label>
-  <fieldset>
-    <legend>New accounts only</legend>
-    <label>Name <input name="name" maxlength="200"></label>
-    <label>Initial password <input type="password" name="password" minlength="8" autocomplete="new-password"></label>
-  </fieldset>
-  <button type="submit">Save member</button>
+  <div id="member-lookup"><datalist id="member-options"></datalist>
+    <details><summary>New account? Enter their name</summary><label>Name <input name="name" maxlength="200"></label></details>
+  </div>
+  <label>Role <select name="role"><option value="student">Student</option><option value="admin">Cohort admin</option></select></label>
+  <p>New members receive an email invitation to set their own password.</p>
+  <p>Invite delivery failures can be reviewed and retried in <a href="/admin/settings/email">Email settings</a>.</p>
+  <button type="submit">Add member</button>
 </form>
 {{end}}
+{{end}}
+{{end}}
 
-{{define "members"}}{{$c := .Cohort}}{{$csrf := .CSRF}}
-{{with .Members}}<ul>
-  {{range .}}<li>{{.Name}} &lt;{{.Email}}&gt; <span class="badge">{{.Role}}</span>
-    <form method="post" action="/cohorts/{{$c.ID}}/members/{{.ID}}/remove" hx-post="/cohorts/{{$c.ID}}/members/{{.ID}}/remove" hx-target="#members" class="inline">
-      <input type="hidden" name="csrf" value="{{$csrf}}">
-      <button type="submit">Remove</button>
-    </form></li>
-  {{end}}
-</ul>{{else}}<p>No members yet.</p>{{end}}{{end}}
+{{define "members"}}
+{{$cohortID := .Cohort.ID}}
+<h2>Members</h2>
+<section aria-label="Cohort readiness">
+  {{if .Members}}
+  <progress value="{{.Accepted}}" max="{{len .Members}}"></progress>
+  {{else}}<progress value="0" max="1"></progress>{{end}}
+  <p>{{.Accepted}} of {{len .Members}} accepted their invite · {{.NotConnected}} haven't connected GitHub</p>
+</section>
+{{if and .CanEdit (not .Archived)}}
+<form id="bulk-members" method="post" action="/cohorts/{{.Cohort.ID}}/members/bulk" hx-post="/cohorts/{{.Cohort.ID}}/members/bulk" hx-target="#members">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Selected members
+    <select name="action">
+      <option value="role">Change role to</option>
+      <option value="invite">Resend invites</option>
+      <option value="remove">Remove</option>
+    </select>
+  </label>
+  <label>Role <select name="role"><option value="student">Student</option><option value="admin">Cohort admin</option></select></label>
+  <label class="check"><input type="checkbox" name="confirm"> I understand selected members may lose this cohort's app access</label>
+  <button type="submit">Apply to selected</button>
+</form>
+{{end}}
+<div class="table-scroll">
+<table>
+  <thead><tr>{{if and .CanEdit (not .Archived)}}<th>Select</th>{{end}}<th>Name</th><th>Email</th><th>GitHub</th><th>Role</th><th>Status</th><th>Last sign-in</th>{{if and .CanEdit (not .Archived)}}<th>Actions</th>{{end}}</tr></thead>
+  <tbody>
+  {{range .Members}}
+    <tr>
+      {{if and $.CanEdit (not $.Archived)}}<td><input form="bulk-members" type="checkbox" name="member_id" value="{{.ID}}" aria-label="Select {{.Email}}"></td>{{end}}
+      <td>{{.Name}}</td><td>{{.Email}}</td>
+      <td>{{if and .GitHub .GitHubID}}<a href="https://github.com/{{.GitHub}}" rel="noopener">{{.GitHub}}</a>{{else}}—{{end}}</td>
+      <td>
+        {{if and $.CanEdit (not $.Archived)}}
+        <form id="role-{{.ID}}" method="post" action="/cohorts/{{$cohortID}}/members/{{.ID}}/role" hx-post="/cohorts/{{$cohortID}}/members/{{.ID}}/role" hx-target="#members" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <select name="role" aria-label="Role for {{.Email}}">
+            <option value="student" {{if eq .Role "student"}}selected{{end}}>Student</option>
+            <option value="admin" {{if eq .Role "admin"}}selected{{end}}>Cohort admin</option>
+          </select>
+          <button type="submit">Save</button>
+        </form>
+        {{else}}<span class="badge">{{.Role}}</span>{{end}}
+      </td>
+      <td><span class="badge">{{.Status}}</span></td><td>{{.LastLogin}}</td>
+      {{if and $.CanEdit (not $.Archived)}}
+      <td>
+        <form method="post" action="/cohorts/{{$cohortID}}/members/{{.ID}}/remove" hx-post="/cohorts/{{$cohortID}}/members/{{.ID}}/remove" hx-target="#members" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <label class="check"><input type="checkbox" name="confirm" required> I understand removal ends this member's cohort app access</label>
+          <button type="submit">Remove</button>
+        </form>
+      </td>
+      {{end}}
+    </tr>
+  {{else}}<tr><td colspan="8">No members yet.</td></tr>{{end}}
+  </tbody>
+</table>
+</div>
+<section>
+  <h2>Granted apps</h2>
+  {{if .Apps}}<ul>
+    {{range .Apps}}<li>{{.Name}} · {{if .Granted}}Granted{{else}}Not granted{{end}}
+      {{if and $.CanEdit (not $.Archived)}}
+      <form method="post" action="/cohorts/{{$.Cohort.ID}}/apps" hx-post="/cohorts/{{$.Cohort.ID}}/apps" hx-target="#members" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="client_id" value="{{.ID}}">
+        {{if .Granted}}
+          <input type="hidden" name="action" value="revoke">
+          <label class="check"><input type="checkbox" name="confirm" required> I understand cohort members will lose access to {{.Name}}</label>
+          <button type="submit">Revoke</button>
+        {{else}}
+          <input type="hidden" name="action" value="grant">
+          <button type="submit">Grant</button>
+        {{end}}
+      </form>
+      {{end}}
+    </li>{{end}}
+  </ul>{{else}}<p>No apps have been registered.</p>{{end}}
+</section>
+{{end}}
+
+{{define "member-suggestions"}}
+<datalist id="member-options">{{range .Suggestions}}<option value="{{.Email}}">{{.Name}}</option>{{end}}</datalist>
+{{if .ShowName}}<label>Name <input name="name" maxlength="200" required></label>{{end}}
+{{end}}

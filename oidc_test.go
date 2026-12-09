@@ -67,13 +67,23 @@ func TestDiscoveryAndJWKS(t *testing.T) {
 func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	student := mustUser(t, store, "ada@example.com", false)
+	mustConnectTestGitHub(t, store, student)
 	org, _ := store.CreateOrg("codehavn", "CodeHavn")
 	c1, _ := store.CreateCohort(org.ID, "java-2026", "Java 2026")
 	c2, _ := store.CreateCohort(org.ID, "go-2026", "Go 2026")
 	store.SetMember(c1.ID, student.ID, RoleStudent)
 	store.SetMember(c2.ID, student.ID, RoleAdmin)
+	if _, err := store.db.Exec(`INSERT INTO org_admins (org_id, user_id) VALUES (?, ?)`, org.ID, student.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`UPDATE cohorts SET archived_at = 100 WHERE id = ?`, c2.ID); err != nil {
+		t.Fatal(err)
+	}
 	client, _, err := store.CreateClient("Grader", testRedirect, false)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, 'cohort', ?)`, client.ID, c1.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,7 +121,7 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 	tok := decodeJSON(t, w)
 	claims := verifyJWT(t, srv, tok["id_token"].(string))
 	if claims["iss"] != testIssuer || claims["aud"] != client.ID || claims["sub"] != "1" ||
-		claims["nonce"] != "n-0S6" || claims["email"] != "ada@example.com" || claims["name"] != "ada" {
+		claims["nonce"] != "n-0S6" || claims["email"] != "ada@example.com" || claims["name"] != "ada" || claims["github"] != "user1" {
 		t.Fatalf("unexpected id token claims %v", claims)
 	}
 	cohorts := claims["cohorts"].([]any)
@@ -119,8 +129,16 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 		t.Fatalf("cohorts claim = %v", cohorts)
 	}
 	first := cohorts[0].(map[string]any)
-	if first["org"] != "codehavn" || first["cohort"] != "go-2026" || first["role"] != "admin" {
+	if first["org"] != "codehavn" || first["cohort"] != "go-2026" || first["role"] != "admin" || first["archived"] != true {
 		t.Fatalf("cohort claim = %v", first)
+	}
+	if _, ok := cohorts[1].(map[string]any)["archived"]; ok {
+		t.Fatalf("active cohort has archived flag: %v", cohorts[1])
+	}
+	orgs := claims["orgs"].([]any)
+	if len(orgs) != 1 || orgs[0].(map[string]any)["org"] != "codehavn" ||
+		orgs[0].(map[string]any)["name"] != "CodeHavn" || orgs[0].(map[string]any)["role"] != "admin" {
+		t.Fatalf("orgs claim = %v", orgs)
 	}
 
 	// Userinfo returns the same identity for the access token.
@@ -128,8 +146,18 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("userinfo: %d %s", w.Code, w.Body)
 	}
-	if ui := decodeJSON(t, w); ui["sub"] != "1" || ui["email"] != "ada@example.com" || ui["super_admin"] != false {
+	if ui := decodeJSON(t, w); ui["sub"] != "1" || ui["email"] != "ada@example.com" || ui["super_admin"] != false ||
+		ui["github"] != "user1" || ui["cohorts"].([]any)[0].(map[string]any)["archived"] != true ||
+		len(ui["orgs"].([]any)) != 1 || ui["orgs"].([]any)[0].(map[string]any)["role"] != "admin" {
 		t.Fatalf("userinfo = %v", ui)
+	}
+	student, err = store.UserByID(student.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filtered, err := srv.userClaims(student, "openid")
+	if err != nil || filtered["orgs"] != nil || filtered["github"] != nil || filtered["cohorts"] != nil {
+		t.Fatalf("scope filtering = %v, %v", filtered, err)
 	}
 
 	// Codes are single use.
@@ -193,8 +221,12 @@ func TestAuthorizeRejectsInvalidRequests(t *testing.T) {
 
 func TestTokenEndpointRejectsBadRequests(t *testing.T) {
 	srv, store, _ := newTestServer(t)
-	mustUser(t, store, "ada@example.com", false)
+	user := mustUser(t, store, "ada@example.com", false)
+	mustConnectTestGitHub(t, store, user)
 	client, secret, _ := store.CreateClient("Portal", testRedirect, true)
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, 'user', ?)`, client.ID, user.ID); err != nil {
+		t.Fatal(err)
+	}
 	cookie, _ := login(t, srv, store, "ada@example.com")
 
 	newCode := func() string {

@@ -144,7 +144,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	// A single connection keeps SQLite writes serialized and simple.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if err := runMigrations(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -207,42 +207,32 @@ func normalizeEmail(email string) (string, error) {
 // ---- users ----
 
 type User struct {
-	ID           int64
-	Email        string
-	Name         string
-	SuperAdmin   bool
-	PasswordHash string
+	ID                  int64
+	Email               string
+	Name                string
+	GitHub              string
+	GitHubID            *int64
+	SuperAdmin          bool
+	PasswordHash        string
+	Status              string
+	EmailVerifiedAt     *int64
+	ForcePasswordChange bool
+	LastLoginAt         *int64
+	LoginHistoryKnown   bool
+	outboxID            int64
 }
 
-const userCols = `id, email, name, super_admin, password_hash`
+const userCols = `id, email, name, super_admin, password_hash, status, email_verified_at, force_password_change, last_login_at, login_history_known, github, github_id`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.SuperAdmin, &u.PasswordHash)
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.SuperAdmin, &u.PasswordHash, &u.Status,
+		&u.EmailVerifiedAt, &u.ForcePasswordChange, &u.LastLoginAt, &u.LoginHistoryKnown, &u.GitHub, &u.GitHubID)
 	return u, notFound(err)
 }
 
 func (s *Store) CreateUser(email, name, password string, superAdmin bool) (User, error) {
-	email, err := normalizeEmail(email)
-	if err != nil {
-		return User{}, err
-	}
-	if name, err = validName(name); err != nil {
-		return User{}, err
-	}
-	hash, err := hashPassword(password)
-	if err != nil {
-		return User{}, err
-	}
-	res, err := s.db.Exec(`INSERT INTO users (email, name, password_hash, super_admin, created_at) VALUES (?, ?, ?, ?, ?)`,
-		email, name, hash, superAdmin, s.now().Unix())
-	if isUnique(err) {
-		return User{}, ErrConflict
-	} else if err != nil {
-		return User{}, err
-	}
-	id, _ := res.LastInsertId()
-	return User{ID: id, Email: email, Name: name, SuperAdmin: superAdmin, PasswordHash: hash}, nil
+	return s.createUserTransaction(nil, email, name, password, superAdmin)
 }
 
 func (s *Store) UserByID(id int64) (User, error) {
@@ -288,7 +278,7 @@ func (s *Store) SetPassword(userID int64, password, currentSessionToken string) 
 	}
 	defer tx.Rollback()
 
-	res, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	res, err := tx.Exec(`UPDATE users SET password_hash = ?, force_password_change = 0 WHERE id = ?`, hash, userID)
 	if err != nil {
 		return "", err
 	}
@@ -299,6 +289,10 @@ func (s *Store) SetPassword(userID int64, password, currentSessionToken string) 
 		return "", err
 	}
 	if _, err := tx.Exec(`DELETE FROM auth_codes WHERE user_id = ?`, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(`UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL`,
+		s.now().Unix(), userID); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, userID, hashToken(currentSessionToken)); err != nil {
@@ -328,7 +322,11 @@ func (s *Store) Authenticate(email, password string) (User, error) {
 	} else if err != nil {
 		return User{}, err
 	}
-	if !checkPassword(u.PasswordHash, password) {
+	if !strings.HasPrefix(u.PasswordHash, "pbkdf2-sha256$") {
+		checkPassword(dummyPasswordHash(), password)
+		return User{}, ErrNotFound
+	}
+	if !checkPassword(u.PasswordHash, password) || u.Status != "active" {
 		return User{}, ErrNotFound
 	}
 	return u, nil
@@ -352,22 +350,7 @@ type Cohort struct {
 }
 
 func (s *Store) CreateOrg(slug, name string) (Org, error) {
-	slug = strings.TrimSpace(slug)
-	if err := validSlug(slug); err != nil {
-		return Org{}, err
-	}
-	name, err := validName(name)
-	if err != nil {
-		return Org{}, err
-	}
-	res, err := s.db.Exec(`INSERT INTO orgs (slug, name, created_at) VALUES (?, ?, ?)`, slug, name, s.now().Unix())
-	if isUnique(err) {
-		return Org{}, ErrConflict
-	} else if err != nil {
-		return Org{}, err
-	}
-	id, _ := res.LastInsertId()
-	return Org{ID: id, Slug: slug, Name: name}, nil
+	return s.createOrgTransaction(nil, slug, name)
 }
 
 func (s *Store) OrgByID(id int64) (Org, error) {
@@ -394,25 +377,7 @@ func (s *Store) ListOrgs() ([]Org, error) {
 }
 
 func (s *Store) CreateCohort(orgID int64, slug, name string) (Cohort, error) {
-	org, err := s.OrgByID(orgID)
-	if err != nil {
-		return Cohort{}, err
-	}
-	slug = strings.TrimSpace(slug)
-	if err := validSlug(slug); err != nil {
-		return Cohort{}, err
-	}
-	if name, err = validName(name); err != nil {
-		return Cohort{}, err
-	}
-	res, err := s.db.Exec(`INSERT INTO cohorts (org_id, slug, name, created_at) VALUES (?, ?, ?, ?)`, orgID, slug, name, s.now().Unix())
-	if isUnique(err) {
-		return Cohort{}, ErrConflict
-	} else if err != nil {
-		return Cohort{}, err
-	}
-	id, _ := res.LastInsertId()
-	return Cohort{ID: id, OrgID: org.ID, OrgSlug: org.Slug, OrgName: org.Name, Slug: slug, Name: name}, nil
+	return s.createCohortTransaction(nil, orgID, slug, name)
 }
 
 const cohortCols = `c.id, c.org_id, o.slug, o.name, c.slug, c.name`
@@ -428,7 +393,7 @@ func (s *Store) CohortByID(id int64) (Cohort, error) {
 }
 
 func (s *Store) ListCohorts(orgID int64) ([]Cohort, error) {
-	rows, err := s.db.Query(`SELECT `+cohortCols+` FROM cohorts c JOIN orgs o ON o.id = c.org_id WHERE c.org_id = ? ORDER BY c.name`, orgID)
+	rows, err := s.db.Query(`SELECT `+cohortCols+` FROM cohorts c JOIN orgs o ON o.id = c.org_id WHERE c.org_id = ? AND c.archived_at IS NULL ORDER BY c.name`, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -453,7 +418,8 @@ type Member struct {
 
 type Membership struct {
 	Cohort
-	Role string
+	Role     string
+	Archived bool
 }
 
 func validRole(role string) error {
@@ -465,26 +431,11 @@ func validRole(role string) error {
 
 // SetMember adds a user to a cohort or changes their role.
 func (s *Store) SetMember(cohortID, userID int64, role string) error {
-	if err := validRole(role); err != nil {
-		return err
-	}
-	_, err := s.db.Exec(`INSERT INTO cohort_members (cohort_id, user_id, role) VALUES (?, ?, ?)
-		ON CONFLICT (cohort_id, user_id) DO UPDATE SET role = excluded.role`, cohortID, userID, role)
-	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
-		return ErrNotFound
-	}
-	return err
+	return s.setMemberTransaction(nil, cohortID, userID, role, "")
 }
 
 func (s *Store) RemoveMember(cohortID, userID int64) error {
-	res, err := s.db.Exec(`DELETE FROM cohort_members WHERE cohort_id = ? AND user_id = ?`, cohortID, userID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.removeMemberTransaction(nil, cohortID, userID, "")
 }
 
 // MemberRole returns the user's role in a cohort or ErrNotFound.
@@ -522,7 +473,7 @@ func (s *Store) ListMembers(cohortID int64) ([]Member, error) {
 
 // Memberships lists every cohort the user belongs to, with their role.
 func (s *Store) Memberships(userID int64) ([]Membership, error) {
-	rows, err := s.db.Query(`SELECT `+cohortCols+`, m.role FROM cohort_members m
+	rows, err := s.db.Query(`SELECT `+cohortCols+`, m.role, c.archived_at IS NOT NULL FROM cohort_members m
 		JOIN cohorts c ON c.id = m.cohort_id JOIN orgs o ON o.id = c.org_id
 		WHERE m.user_id = ? ORDER BY o.slug, c.slug`, userID)
 	if err != nil {
@@ -532,11 +483,12 @@ func (s *Store) Memberships(userID int64) ([]Membership, error) {
 	var out []Membership
 	for rows.Next() {
 		var role string
-		c, err := scanCohort(rows, &role)
+		var archived bool
+		c, err := scanCohort(rows, &role, &archived)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Membership{Cohort: c, Role: role})
+		out = append(out, Membership{Cohort: c, Role: role, Archived: archived})
 	}
 	return out, rows.Err()
 }
@@ -650,10 +602,23 @@ type AuthCode struct {
 }
 
 func (s *Store) CreateAuthCode(ac AuthCode) (string, error) {
+	return s.createAuthCode(ac, "")
+}
+
+func (s *Store) createAuthCode(ac AuthCode, sessionToken string) (string, error) {
 	code := randomToken()
-	_, err := s.db.Exec(`INSERT INTO auth_codes (code_hash, client_id, user_id, redirect_uri, scope, nonce, code_challenge, auth_time, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, hashToken(code), ac.ClientID, ac.UserID, ac.RedirectURI, ac.Scope, ac.Nonce,
-		ac.CodeChallenge, ac.AuthTime, ac.ExpiresAt)
+	res, err := s.db.Exec(`INSERT INTO auth_codes (code_hash, client_id, user_id, redirect_uri, scope, nonce, code_challenge, auth_time, expires_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'active')
+		AND EXISTS (SELECT 1 FROM clients WHERE id = ? AND disabled_at IS NULL)
+		AND (? = '' OR EXISTS (SELECT 1 FROM sessions WHERE token_hash = ? AND user_id = ? AND expires_at > ?))`,
+		hashToken(code), ac.ClientID, ac.UserID, ac.RedirectURI, ac.Scope, ac.Nonce,
+		ac.CodeChallenge, ac.AuthTime, ac.ExpiresAt, ac.UserID, ac.ClientID,
+		sessionToken, hashToken(sessionToken), ac.UserID, s.now().Unix())
+	if err == nil {
+		if n, _ := res.RowsAffected(); n == 0 {
+			return "", ErrNotFound
+		}
+	}
 	return code, err
 }
 
@@ -661,6 +626,8 @@ func (s *Store) CreateAuthCode(ac AuthCode) (string, error) {
 func (s *Store) ConsumeAuthCode(code string) (AuthCode, error) {
 	var ac AuthCode
 	err := s.db.QueryRow(`DELETE FROM auth_codes WHERE code_hash = ?
+		AND EXISTS (SELECT 1 FROM users WHERE users.id = auth_codes.user_id AND status = 'active')
+		AND EXISTS (SELECT 1 FROM clients WHERE clients.id = auth_codes.client_id AND disabled_at IS NULL)
 		RETURNING client_id, user_id, redirect_uri, scope, nonce, code_challenge, auth_time, expires_at`, hashToken(code)).
 		Scan(&ac.ClientID, &ac.UserID, &ac.RedirectURI, &ac.Scope, &ac.Nonce, &ac.CodeChallenge, &ac.AuthTime, &ac.ExpiresAt)
 	if err != nil {
@@ -688,8 +655,16 @@ func (s *Store) IssueToken(t Token) (string, error) {
 	if t.UserID != 0 {
 		uid = t.UserID
 	}
-	_, err := s.db.Exec(`INSERT INTO tokens (token_hash, kind, client_id, user_id, scope, auth_time, issued_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, hashToken(raw), t.Kind, t.ClientID, uid, t.Scope, t.AuthTime, t.IssuedAt, t.ExpiresAt)
+	res, err := s.db.Exec(`INSERT INTO tokens (token_hash, kind, client_id, user_id, scope, auth_time, issued_at, expires_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE (? IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'active'))
+		AND EXISTS (SELECT 1 FROM clients WHERE id = ? AND disabled_at IS NULL)`,
+		hashToken(raw), t.Kind, t.ClientID, uid, t.Scope, t.AuthTime, t.IssuedAt, t.ExpiresAt, uid, uid, t.ClientID)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n == 0 {
+			return "", ErrNotFound
+		}
+	}
 	return raw, err
 }
 
@@ -698,7 +673,9 @@ func (s *Store) LookupToken(raw, kind string) (Token, error) {
 	var t Token
 	var uid sql.NullInt64
 	err := s.db.QueryRow(`SELECT kind, client_id, user_id, scope, auth_time, issued_at, expires_at FROM tokens
-		WHERE token_hash = ? AND kind = ? AND expires_at > ?`, hashToken(raw), kind, s.now().Unix()).
+		WHERE token_hash = ? AND kind = ? AND expires_at > ?
+		AND (user_id IS NULL OR EXISTS (SELECT 1 FROM users WHERE users.id = tokens.user_id AND status = 'active'))
+		AND EXISTS (SELECT 1 FROM clients WHERE clients.id = tokens.client_id AND disabled_at IS NULL)`, hashToken(raw), kind, s.now().Unix()).
 		Scan(&t.Kind, &t.ClientID, &uid, &t.Scope, &t.AuthTime, &t.IssuedAt, &t.ExpiresAt)
 	t.UserID = uid.Int64
 	return t, notFound(err)
@@ -709,6 +686,8 @@ func (s *Store) ConsumeRefreshToken(raw, clientID string) (Token, error) {
 	var t Token
 	var uid sql.NullInt64
 	err := s.db.QueryRow(`DELETE FROM tokens WHERE token_hash = ? AND kind = 'refresh' AND client_id = ?
+		AND EXISTS (SELECT 1 FROM users WHERE users.id = tokens.user_id AND status = 'active')
+		AND EXISTS (SELECT 1 FROM clients WHERE clients.id = tokens.client_id AND disabled_at IS NULL)
 		RETURNING kind, client_id, user_id, scope, auth_time, issued_at, expires_at`, hashToken(raw), clientID).
 		Scan(&t.Kind, &t.ClientID, &uid, &t.Scope, &t.AuthTime, &t.IssuedAt, &t.ExpiresAt)
 	if err != nil {
@@ -724,7 +703,7 @@ func (s *Store) ConsumeRefreshToken(raw, clientID string) (Token, error) {
 // PurgeExpired removes expired codes, tokens and sessions.
 func (s *Store) PurgeExpired() error {
 	now := s.now().Unix()
-	for _, table := range []string{"auth_codes", "tokens", "sessions"} {
+	for _, table := range []string{"auth_codes", "tokens", "sessions", "email_tokens"} {
 		if _, err := s.db.Exec(`DELETE FROM `+table+` WHERE expires_at <= ?`, now); err != nil {
 			return err
 		}
@@ -745,14 +724,21 @@ func (s *Store) CreateSession(userID int64, ttl time.Duration) (string, Session,
 	raw := randomToken()
 	now := s.now()
 	sess := Session{UserID: userID, CSRF: randomToken(), AuthTime: now.Unix()}
-	_, err := s.db.Exec(`INSERT INTO sessions (token_hash, user_id, csrf, auth_time, expires_at) VALUES (?, ?, ?, ?, ?)`,
-		hashToken(raw), userID, sess.CSRF, sess.AuthTime, now.Add(ttl).Unix())
+	res, err := s.db.Exec(`INSERT INTO sessions (token_hash, user_id, csrf, auth_time, expires_at)
+		SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'active')`,
+		hashToken(raw), userID, sess.CSRF, sess.AuthTime, now.Add(ttl).Unix(), userID)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n == 0 {
+			return "", Session{}, ErrNotFound
+		}
+	}
 	return raw, sess, err
 }
 
 func (s *Store) SessionByToken(raw string) (Session, error) {
 	var sess Session
-	err := s.db.QueryRow(`SELECT user_id, csrf, auth_time FROM sessions WHERE token_hash = ? AND expires_at > ?`,
+	err := s.db.QueryRow(`SELECT user_id, csrf, auth_time FROM sessions WHERE token_hash = ? AND expires_at > ?
+		AND EXISTS (SELECT 1 FROM users WHERE users.id = sessions.user_id AND status = 'active')`,
 		hashToken(raw), s.now().Unix()).Scan(&sess.UserID, &sess.CSRF, &sess.AuthTime)
 	return sess, notFound(err)
 }

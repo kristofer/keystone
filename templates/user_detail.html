@@ -1,0 +1,196 @@
+{{define "content"}}
+{{template "user-details" .Data}}
+{{end}}
+
+{{define "user-details"}}
+<section id="user-details">
+  <header>
+    <h1>{{.User.Name}}</h1>
+    <p>{{.User.Email}} · <span class="badge">{{.User.Status}}</span>{{if .User.SuperAdmin}} <span class="badge">super admin</span>{{end}}</p>
+    {{if .User.GitHub}}<p>GitHub: <a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a></p>{{else}}<p>GitHub: not connected</p>{{end}}
+  </header>
+  {{if .TempPassword}}<p class="flash" role="status">Temporary password (shown once): <code>{{.TempPassword}}</code></p>{{end}}
+  <p>Last sign-in: {{.LastLogin}}</p>
+  {{if .User.GitHub}}
+  <form method="post" action="/admin/users/{{.User.ID}}/github/disconnect">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Disconnect GitHub</button>
+  </form>
+  {{end}}
+  {{if eq .User.Status "invited"}}
+  <form method="post" action="/admin/users/{{.User.ID}}/invite" hx-post="/admin/users/{{.User.ID}}/invite" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Resend invite</button>
+  </form>
+  {{else if ne .User.Status "disabled"}}
+  <form method="post" action="/admin/users/{{.User.ID}}/reset" hx-post="/admin/users/{{.User.ID}}/reset" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Send reset email</button>
+  </form>
+  <form method="post" action="/admin/users/{{.User.ID}}/temporary-password" hx-post="/admin/users/{{.User.ID}}/temporary-password" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Set temporary password</button>
+  </form>
+  {{end}}
+  <form method="post" action="/admin/users/{{.User.ID}}/edit" hx-post="/admin/users/{{.User.ID}}/edit" hx-target="#user-details" hx-swap="outerHTML" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Name <input name="name" value="{{.User.Name}}" required maxlength="200"></label>
+    <label>Email <input type="email" name="email" value="{{.User.Email}}" required></label>
+    <button type="submit">Save changes</button>
+  </form>
+  {{if eq .User.Status "disabled"}}
+  <form method="post" action="/admin/users/{{.User.ID}}/enable" hx-post="/admin/users/{{.User.ID}}/enable" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Enable user</button>
+  </form>
+  {{else}}
+  <p>Disabling this account signs them out and blocks future sign-ins. Their cohort memberships and app grants are kept.</p>
+  <form method="post" action="/admin/users/{{.User.ID}}/disable" hx-post="/admin/users/{{.User.ID}}/disable" hx-target="#user-details" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Disable user</button>
+  </form>
+  {{end}}
+  {{if and .User.LoginHistoryKnown (not .User.LastLoginAt)}}
+  <p>This person has never signed in. Deleting permanently removes their account and cohort memberships.</p>
+  <form method="post" action="/admin/users/{{.User.ID}}/delete" hx-post="/admin/users/{{.User.ID}}/delete">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Delete user</button>
+  </form>
+  {{end}}
+  <section aria-labelledby="person-account-actions">
+    <h2 id="person-account-actions">Account actions</h2>
+    <p>Signing out everywhere revokes this person's active sessions, access tokens and authorization codes without changing their account status.</p>
+    <form method="post" action="/admin/users/{{.User.ID}}/sign-out-everywhere"
+      hx-post="/admin/users/{{.User.ID}}/sign-out-everywhere" hx-target="#user-details" hx-swap="outerHTML"
+      onsubmit="return confirm('Sign this person out everywhere? Their sessions, access tokens and authorization codes will be revoked.')">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit">Sign out everywhere</button>
+    </form>
+    {{if .User.SuperAdmin}}
+    <p>Removing super admin access prevents this person from managing Keystone. At least one active super admin must remain.</p>
+    <form method="post" action="/admin/users/{{.User.ID}}/super-admin"
+      hx-post="/admin/users/{{.User.ID}}/super-admin" hx-target="#user-details" hx-swap="outerHTML"
+      onsubmit="return confirm('Remove this person's super admin access? They will lose access to admin screens.')">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="enabled" value="false">
+      <button type="submit">Remove super admin</button>
+    </form>
+    {{else}}
+    <p>Super admins can manage every person, cohort, organization and app in Keystone.</p>
+    <form method="post" action="/admin/users/{{.User.ID}}/super-admin"
+      hx-post="/admin/users/{{.User.ID}}/super-admin" hx-target="#user-details" hx-swap="outerHTML"
+      onsubmit="return confirm('Make this person a super admin? They will be able to manage every person, cohort, organization and app.')">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="enabled" value="true">
+      <button type="submit">Make super admin</button>
+    </form>
+    {{end}}
+  </section>
+  <section aria-labelledby="person-cohorts">
+    <h2 id="person-cohorts">Cohorts and roles</h2>
+    {{with .Cohorts}}
+    <ul>
+      {{range .}}
+      <li><a href="/admin/cohorts/{{.ID}}/settings">{{.OrgName}} / {{.Name}}</a>
+        — {{if .Inherited}}admin through organization{{else}}{{.Role}}{{end}}
+        {{if .Archived}} <span class="badge">archived</span>{{end}}
+        {{if and .Direct (not .Archived)}}
+        <form method="post" action="/admin/users/{{$.User.ID}}/cohorts/{{.ID}}/remove"
+          hx-post="/admin/users/{{$.User.ID}}/cohorts/{{.ID}}/remove" hx-target="#user-details" hx-swap="outerHTML" class="inline"
+          onsubmit="return confirm('Remove this person from this cohort? They may lose app access granted through it.')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button type="submit">Remove from cohort</button>
+        </form>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p>This person is not in any cohort.</p>{{end}}
+    {{if .AvailableCohorts}}
+    <form method="post" action="/admin/users/{{.User.ID}}/cohorts"
+      hx-post="/admin/users/{{.User.ID}}/cohorts" hx-target="#user-details" hx-swap="outerHTML" class="card">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Cohort
+        <select name="cohort_id" required>
+          <option value="">Choose a cohort</option>
+          {{range .AvailableCohorts}}<option value="{{.ID}}">{{.OrgName}} / {{.Name}}</option>{{end}}
+        </select>
+      </label>
+      <label>Role
+        <select name="role" required>
+          <option value="student">Student</option>
+          <option value="admin">Cohort admin</option>
+        </select>
+      </label>
+      <button type="submit">Add to cohort</button>
+    </form>
+    {{else}}<p>No other active cohorts are available.</p>{{end}}
+  </section>
+  <section aria-labelledby="person-apps">
+    <h2 id="person-apps">App access</h2>
+    {{with .Apps}}
+    <ul>
+      {{range .}}
+      <li>
+        <a href="/admin/clients/{{.ID}}/access">{{.Name}}</a>:
+        {{if .Allowed}}Can open{{else}}Cannot open{{end}} — {{.Reason}}
+        {{if .Direct}}
+        <form method="post" action="/admin/clients/{{.ID}}/access/revoke" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="subject_type" value="user">
+          <input type="hidden" name="subject_id" value="{{$.User.ID}}">
+          <button type="submit">Remove direct grant</button>
+        </form>
+        {{else if not $.User.SuperAdmin}}
+        <form method="post" action="/admin/clients/{{.ID}}/access/grants" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="subject_type" value="user">
+          <input type="hidden" name="subject_id" value="{{$.User.ID}}">
+          <button type="submit">Grant direct access</button>
+        </form>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p>No apps are registered yet.</p>{{end}}
+  </section>
+  <section aria-labelledby="org-admin-memberships">
+    <h2 id="org-admin-memberships">Organization administrator of</h2>
+    {{with .OrgAdminOf}}
+    <ul>
+      {{range .}}
+      <li>
+        <a href="/admin/orgs/{{.ID}}/settings">{{.Name}}</a> <code>{{.Slug}}</code>
+        <form method="post" action="/admin/users/{{$.User.ID}}/orgs/{{.ID}}/remove"
+          hx-post="/admin/users/{{$.User.ID}}/orgs/{{.ID}}/remove" hx-target="#user-details" hx-swap="outerHTML" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button type="submit">Remove organization administrator</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p>Not an administrator of any organization.</p>{{end}}
+    {{if .AvailableOrgs}}
+    <form method="post" action="/admin/users/{{.User.ID}}/orgs"
+      hx-post="/admin/users/{{.User.ID}}/orgs" hx-target="#user-details" hx-swap="outerHTML" class="card">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Organization
+        <select name="org_id" required>
+          <option value="">Choose an organization</option>
+          {{range .AvailableOrgs}}<option value="{{.ID}}">{{.Name}} ({{.Slug}})</option>{{end}}
+        </select>
+      </label>
+      <button type="submit">Add organization administrator</button>
+    </form>
+    {{else}}<p>No other organizations are available.</p>{{end}}
+  </section>
+  <section aria-labelledby="person-activity">
+    <h2 id="person-activity">Recent activity</h2>
+    {{with .Activity}}
+    <ul>
+      {{range .}}<li>{{.CreatedAt}} — {{.Action}}{{if .Detail}}: {{.Detail}}{{end}}</li>{{end}}
+    </ul>
+    {{else}}<p>No recent activity for this person.</p>{{end}}
+  </section>
+</section>
+{{end}}
