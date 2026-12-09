@@ -10,6 +10,7 @@ func TestCheckAppAccessOrderAndGrants(t *testing.T) {
 
 	user := mustUser(t, store, "student@example.com", false)
 	admin := mustUser(t, store, "admin@example.com", true)
+	mustConnectTestGitHub(t, store, user, admin)
 	if _, err := store.db.Exec(`INSERT INTO orgs (id, slug, name, created_at)
 		VALUES (1, 'org', 'Org', 100)`); err != nil {
 		t.Fatal(err)

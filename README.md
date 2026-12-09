@@ -13,8 +13,8 @@ cohorts they belong to.
 - An **organization** contains many **cohorts** (course offerings).
 - A **cohort** has many members. Each member is a `student` or a cohort
   `admin`. A user can belong to any number of cohorts.
-- **Cohort admins** manage their cohort's membership and can create accounts
-  for new students.
+- **Cohort admins** can view their cohort's roster. Super admins manage
+  memberships and create accounts.
 
 ## Running
 
@@ -34,9 +34,11 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
 | `KEYSTONE_SMTP_PORT` | `587` | SMTP port: 587 (STARTTLS) or 465 (implicit TLS) |
 | `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD` | — | SMTP credentials |
 | `KEYSTONE_MAIL_FROM` | — | Sender address, e.g. `Keystone <noreply@example.com>` |
+| `KEYSTONE_GITHUB_CLIENT_ID`, `KEYSTONE_GITHUB_CLIENT_SECRET` | — | GitHub OAuth app credentials for profile connection |
 
 Sign in at `/login`, then use **Organizations**, **Users** and **Clients** to
-set things up. Cohort admins manage members from the dashboard.
+set things up. Cohort admins can view rosters from the dashboard; super admins
+manage their memberships.
 
 Run Keystone behind TLS in production. With an `https` issuer the session cookie
 is marked `Secure`.
@@ -82,6 +84,13 @@ connections require TLS (STARTTLS on port 587 or implicit TLS on port 465).
 Without SMTP configuration, invite/reset messages remain visible as failed in
 the outbox. Sessions last seven days.
 
+Configure both GitHub credentials and register the OAuth app callback as
+`<issuer>/github/callback` (for example `https://id.twinarrows.ai/github/callback`).
+Use a separate GitHub OAuth app for localhost development. Only the public
+GitHub profile is requested; the access token is not stored. Each GitHub
+account may be connected to only one person. An administrator can disconnect
+an account, requiring the person to connect again before accessing an app.
+
 ## OpenID Connect
 
 Discovery: `GET /.well-known/openid-configuration`
@@ -104,10 +113,11 @@ Discovery: `GET /.well-known/openid-configuration`
   cohorts retain access. Super admins can enter enabled apps without a grant.
   Refresh and introspection recheck access, so removing a grant or membership
   takes effect without waiting for a refresh token to expire. Existing apps
-  also require grants after upgrading. The profile-completion check is not yet
-  enforced; GitHub account linking is planned for a later phase.
-- **Scopes**: `openid`, `profile` (`name`, `preferred_username`), `email`,
-  `cohorts` (`cohorts` and `super_admin` claims), `offline_access` (refresh
+  also require grants after upgrading. Everyone, including super admins, must
+  connect GitHub before entering an app. Refresh and introspection also
+  recheck profile completion.
+- **Scopes**: `openid`, `profile` (`name`, `preferred_username`, `github`), `email`,
+  `cohorts` (`cohorts`, `orgs` and `super_admin` claims), `offline_access` (refresh
   token, rotated on every use).
 - Services authenticate with `client_credentials`; resource servers validate
   tokens with `/introspect`.
@@ -124,8 +134,7 @@ Example `cohorts` claim:
 
 Keystone serves first-party applications, so it does not show a consent
 screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated
-logout, dynamic client registration, signing key rotation, and profile
-completion/GitHub account linking.
+logout, dynamic client registration, and signing key rotation.
 
 ## Billboard example client
 

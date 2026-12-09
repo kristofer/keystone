@@ -210,6 +210,8 @@ type User struct {
 	ID                  int64
 	Email               string
 	Name                string
+	GitHub              string
+	GitHubID            *int64
 	SuperAdmin          bool
 	PasswordHash        string
 	Status              string
@@ -220,12 +222,12 @@ type User struct {
 	outboxID            int64
 }
 
-const userCols = `id, email, name, super_admin, password_hash, status, email_verified_at, force_password_change, last_login_at, login_history_known`
+const userCols = `id, email, name, super_admin, password_hash, status, email_verified_at, force_password_change, last_login_at, login_history_known, github, github_id`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.SuperAdmin, &u.PasswordHash, &u.Status,
-		&u.EmailVerifiedAt, &u.ForcePasswordChange, &u.LastLoginAt, &u.LoginHistoryKnown)
+		&u.EmailVerifiedAt, &u.ForcePasswordChange, &u.LastLoginAt, &u.LoginHistoryKnown, &u.GitHub, &u.GitHubID)
 	return u, notFound(err)
 }
 
@@ -416,7 +418,8 @@ type Member struct {
 
 type Membership struct {
 	Cohort
-	Role string
+	Role     string
+	Archived bool
 }
 
 func validRole(role string) error {
@@ -470,7 +473,7 @@ func (s *Store) ListMembers(cohortID int64) ([]Member, error) {
 
 // Memberships lists every cohort the user belongs to, with their role.
 func (s *Store) Memberships(userID int64) ([]Membership, error) {
-	rows, err := s.db.Query(`SELECT `+cohortCols+`, m.role FROM cohort_members m
+	rows, err := s.db.Query(`SELECT `+cohortCols+`, m.role, c.archived_at IS NOT NULL FROM cohort_members m
 		JOIN cohorts c ON c.id = m.cohort_id JOIN orgs o ON o.id = c.org_id
 		WHERE m.user_id = ? ORDER BY o.slug, c.slug`, userID)
 	if err != nil {
@@ -480,11 +483,12 @@ func (s *Store) Memberships(userID int64) ([]Membership, error) {
 	var out []Membership
 	for rows.Next() {
 		var role string
-		c, err := scanCohort(rows, &role)
+		var archived bool
+		c, err := scanCohort(rows, &role, &archived)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Membership{Cohort: c, Role: role})
+		out = append(out, Membership{Cohort: c, Role: role, Archived: archived})
 	}
 	return out, rows.Err()
 }

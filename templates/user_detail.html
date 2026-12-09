@@ -7,6 +7,13 @@
   {{if .TempPassword}}<p class="flash" role="status">Temporary password (shown once): <code>{{.TempPassword}}</code></p>{{end}}
   <p>Status: <strong>{{.User.Status}}</strong></p>
   <p>Last sign-in: {{.LastLogin}}</p>
+  {{if .User.GitHub}}
+  <p>GitHub: <a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a></p>
+  <form method="post" action="/admin/users/{{.User.ID}}/github/disconnect">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Disconnect GitHub</button>
+  </form>
+  {{else}}<p>GitHub: not connected</p>{{end}}
   {{if eq .User.Status "invited"}}
   <form method="post" action="/admin/users/{{.User.ID}}/invite" hx-post="/admin/users/{{.User.ID}}/invite" hx-target="#user-details" hx-swap="outerHTML">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -45,5 +52,35 @@
     <button type="submit">Delete user</button>
   </form>
   {{end}}
+  <section aria-labelledby="org-admin-memberships">
+    <h2 id="org-admin-memberships">Organization administrator of</h2>
+    {{with .OrgAdminOf}}
+    <ul>
+      {{range .}}
+      <li>
+        <a href="/admin/orgs/{{.ID}}/settings">{{.Name}}</a> <code>{{.Slug}}</code>
+        <form method="post" action="/admin/users/{{$.User.ID}}/orgs/{{.ID}}/remove"
+          hx-post="/admin/users/{{$.User.ID}}/orgs/{{.ID}}/remove" hx-target="#user-details" hx-swap="outerHTML" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button type="submit">Remove organization administrator</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p>Not an administrator of any organization.</p>{{end}}
+    {{if .AvailableOrgs}}
+    <form method="post" action="/admin/users/{{.User.ID}}/orgs"
+      hx-post="/admin/users/{{.User.ID}}/orgs" hx-target="#user-details" hx-swap="outerHTML" class="card">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Organization
+        <select name="org_id" required>
+          <option value="">Choose an organization</option>
+          {{range .AvailableOrgs}}<option value="{{.ID}}">{{.Name}} ({{.Slug}})</option>{{end}}
+        </select>
+      </label>
+      <button type="submit">Add organization administrator</button>
+    </form>
+    {{else}}<p>No other organizations are available.</p>{{end}}
+  </section>
 </section>
 {{end}}

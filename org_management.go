@@ -9,10 +9,12 @@ import (
 )
 
 type orgSettingsData struct {
-	Org      Org
-	Locked   bool
-	Archived []Cohort
-	CSRF     string
+	Org             Org
+	Locked          bool
+	Archived        []Cohort
+	Admins          []User
+	AvailableAdmins []User
+	CSRF            string
 }
 
 func (s *Server) orgSettings(id int64, sess Session) (orgSettingsData, error) {
@@ -25,6 +27,14 @@ func (s *Server) orgSettings(id int64, sess Session) (orgSettingsData, error) {
 		return d, notFound(err)
 	}
 	d.Locked = locked != 0
+	d.Admins, err = s.store.OrgAdmins(id)
+	if err != nil {
+		return d, err
+	}
+	d.AvailableAdmins, err = s.store.AvailableOrgAdminUsers(id)
+	if err != nil {
+		return d, err
+	}
 	rows, err := s.store.db.Query(`SELECT id, slug, name FROM cohorts WHERE org_id = ? AND archived_at IS NOT NULL ORDER BY name`, id)
 	if err != nil {
 		return d, err

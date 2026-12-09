@@ -46,6 +46,7 @@ type Server struct {
 	mailIDs     map[int64]bool
 	mailOnce    sync.Once
 	rateLimiter *RateLimiter
+	github      githubConfig
 }
 
 // NewServer wires routes for an issuer such as "https://id.twinarrows.ai".
@@ -61,7 +62,7 @@ func NewServer(store *Store, issuer string) (*Server, error) {
 	}
 	s := &Server{store: store, issuer: issuer, key: key, kid: kid, secure: u.Scheme == "https",
 		pages: map[string]*template.Template{}, smtp: smtpConfigFromEnv(),
-		mailJobs: make(chan int64, 64), mailIDs: map[int64]bool{}, rateLimiter: NewRateLimiter()}
+		mailJobs: make(chan int64, 64), mailIDs: map[int64]bool{}, rateLimiter: NewRateLimiter(), github: githubConfigFromEnv()}
 	pages, err := fs.Glob(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -133,12 +134,20 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /logout", s.requireLogin(s.handleLogout))
 	m.HandleFunc("GET /{$}", s.requireLogin(s.handleDashboard))
 	m.HandleFunc("POST /account/password", s.requireLogin(s.handleChangePassword))
+	m.HandleFunc("POST /account/logout-everywhere", s.requireLogin(s.handleLogoutEverywhere))
 	m.HandleFunc("GET /account/password", s.requireLogin(s.handlePasswordForm))
+	m.HandleFunc("GET /profile", s.requireLogin(s.handleProfile))
+	m.HandleFunc("POST /profile", s.requireLogin(s.handleUpdateProfile))
+	m.HandleFunc("POST /github/connect", s.requireLogin(s.handleGitHubConnect))
+	m.HandleFunc("GET /github/callback", s.handleGitHubCallback)
+	m.HandleFunc("POST /admin/users/{id}/github/disconnect", s.requireSuperAdmin(s.handleGitHubDisconnect))
 
 	m.HandleFunc("GET /admin/orgs", s.requireSuperAdmin(s.handleOrgs))
 	m.HandleFunc("POST /admin/orgs", s.requireSuperAdmin(s.handleCreateOrg))
 	m.HandleFunc("GET /admin/orgs/{id}", s.requireSuperAdmin(s.handleOrg))
 	m.HandleFunc("POST /admin/orgs/{id}/cohorts", s.requireSuperAdmin(s.handleCreateCohort))
+	m.HandleFunc("POST /admin/orgs/{id}/admins", s.requireSuperAdmin(s.handleAddOrgAdmin))
+	m.HandleFunc("POST /admin/orgs/{id}/admins/{uid}/remove", s.requireSuperAdmin(s.handleRemoveOrgAdmin))
 	m.HandleFunc("GET /admin/users", s.requireSuperAdmin(s.handleUsers))
 	m.HandleFunc("POST /admin/users", s.requireSuperAdmin(s.handleCreateUser))
 	m.HandleFunc("POST /admin/users/{id}/invite", s.requireSuperAdmin(s.handleResendInvite))
@@ -152,6 +161,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /admin/users/{id}/disable", s.requireSuperAdmin(s.handleDisableUser))
 	m.HandleFunc("POST /admin/users/{id}/enable", s.requireSuperAdmin(s.handleEnableUser))
 	m.HandleFunc("POST /admin/users/{id}/delete", s.requireSuperAdmin(s.handleDeleteUser))
+	m.HandleFunc("POST /admin/users/{id}/orgs", s.requireSuperAdmin(s.handleAddUserOrgAdmin))
+	m.HandleFunc("POST /admin/users/{id}/orgs/{orgID}/remove", s.requireSuperAdmin(s.handleRemoveUserOrgAdmin))
 	m.HandleFunc("GET /admin/clients", s.requireSuperAdmin(s.handleApps))
 	m.HandleFunc("POST /admin/clients", s.requireSuperAdmin(s.handleCreateApp))
 	m.HandleFunc("POST /admin/clients/{id}", s.requireSuperAdmin(s.handleUpdateApp))

@@ -182,19 +182,32 @@ func (s *Store) deleteManagedUser(actor, id int64) error {
 }
 
 type managedUserData struct {
-	User         User
-	CSRF         string
-	LastLogin    string
-	TempPassword string
+	User          User
+	CSRF          string
+	LastLogin     string
+	TempPassword  string
+	OrgAdminOf    []Org
+	AvailableOrgs []Org
 }
 
 func (s *Server) managedUser(id int64, sess Session) (managedUserData, error) {
 	u, err := s.store.UserByID(id)
 	d := managedUserData{User: u, CSRF: sess.CSRF, LastLogin: "Never"}
+	if err != nil {
+		return d, err
+	}
 	if u.LastLoginAt != nil {
 		d.LastLogin = time.Unix(*u.LastLoginAt, 0).UTC().Format("2006-01-02 15:04:05 UTC")
 	} else if !u.LoginHistoryKnown {
 		d.LastLogin = "Unknown"
+	}
+	d.OrgAdminOf, err = s.store.UserOrgAdminMemberships(id)
+	if err != nil {
+		return d, err
+	}
+	d.AvailableOrgs, err = s.store.AvailableOrgAdminMemberships(id)
+	if err != nil {
+		return d, err
 	}
 	return d, err
 }

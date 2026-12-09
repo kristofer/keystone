@@ -9,10 +9,13 @@ type accessQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
+const incompleteProfileReason = "Connect your GitHub account to complete your profile."
+
 func checkAppAccess(q accessQuerier, userID int64, clientID string) (bool, string, error) {
-	var status string
+	var status, github string
+	var githubID *int64
 	var superAdmin bool
-	err := q.QueryRow(`SELECT status, super_admin FROM users WHERE id = ?`, userID).Scan(&status, &superAdmin)
+	err := q.QueryRow(`SELECT status, super_admin, github, github_id FROM users WHERE id = ?`, userID).Scan(&status, &superAdmin, &github, &githubID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, "User account was not found.", nil
 	}
@@ -37,6 +40,9 @@ func checkAppAccess(q accessQuerier, userID int64, clientID string) (bool, strin
 
 	if status != "active" {
 		return false, "Your account is not active yet.", nil
+	}
+	if github == "" || githubID == nil {
+		return false, incompleteProfileReason, nil
 	}
 
 	if superAdmin {

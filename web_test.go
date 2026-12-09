@@ -245,7 +245,7 @@ func TestSuperAdminCreatesUsersAndClients(t *testing.T) {
 	}
 }
 
-func TestCohortAdminManagesMembers(t *testing.T) {
+func TestSuperAdminManagesMembers(t *testing.T) {
 	srv, store, _ := newTestServer(t)
 	org, _ := store.CreateOrg("codehavn", "CodeHavn")
 	java, _ := store.CreateCohort(org.ID, "java-2026", "Java 2026")
@@ -269,6 +269,9 @@ func TestCohortAdminManagesMembers(t *testing.T) {
 		t.Fatalf("other cohort: %d", w.Code)
 	}
 
+	mustUser(t, store, "root@example.com", true)
+	cookie, csrf = login(t, srv, store, "root@example.com")
+
 	// Create a brand-new student account via a normal form post.
 	w = do(t, srv, request{method: "POST", path: cohortPath + "/members", cookie: cookie, form: url.Values{
 		"csrf": {csrf}, "email": {"new@example.com"}, "name": {"Newbie"}, "role": {"student"}}})
@@ -283,7 +286,7 @@ func TestCohortAdminManagesMembers(t *testing.T) {
 		t.Fatalf("htmx add existing: %d %s", w.Code, w.Body)
 	}
 	if _, err := store.Authenticate("ada@example.com", "password123"); err != nil {
-		t.Fatal("cohort admin must not change an existing user's password")
+		t.Fatal("roster management must not change an existing user's password")
 	}
 	ms, _ := store.Memberships(existing.ID)
 	if len(ms) != 2 {
