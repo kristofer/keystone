@@ -210,6 +210,7 @@ sections below; the cross-app plan is in
 | Topic | Contract |
 | --- | --- |
 | Person key | `(iss, sub)`. `sub` is Keystone's user id as a string. Never match people by email, which can change. |
+| Test identities | `github_test: true` (in the `profile` claims and directory person objects) marks a [test GitHub identity](#test-github-identities). Apps must not call GitHub for those logins. Omitted for real accounts. |
 | Sign-in | Authorization code flow with PKCE via discovery (`/.well-known/openid-configuration`). People sign in with a password or GitHub; apps don't see which. |
 | Scopes | `openid profile email cohorts`, plus `offline_access` only if the app needs refresh tokens. |
 | `cohorts` claim | `[{org, cohort, name, role, archived}]`, `role` is `student`, `ta` or `instructor`. Plus `orgs` (`[{org, name, role: "instructor"}]`, lead instructors) and `super_admin`. |
@@ -249,7 +250,8 @@ Discovery: `GET /.well-known/openid-configuration`
   also require grants after upgrading. Everyone, including super admins, must
   connect GitHub before entering an app. Refresh and introspection also
   recheck profile completion.
-- **Scopes**: `openid`, `profile` (`name`, `preferred_username`, `github`), `email`,
+- **Scopes**: `openid`, `profile` (`name`, `preferred_username`, `github`, and
+  `github_test: true` for [test identities](#test-github-identities)), `email`,
   `cohorts` (`cohorts`, `orgs` and `super_admin` claims), `offline_access` (refresh
   token, rotated on every use).
 - Services authenticate with `client_credentials`; resource servers validate
@@ -294,7 +296,7 @@ belonging to a user returns `403`.
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/v1/cohorts` | `{cohorts: [{key, org, cohort, name, archived}], cursor}` |
-| `GET /api/v1/cohorts/{org}/{cohort}/members` | `{cohort, members: [{sub, name, email, email_verified, github, status, super_admin, org_admin_of, role}], cursor}` |
+| `GET /api/v1/cohorts/{org}/{cohort}/members` | `{cohort, members: [{sub, name, email, email_verified, github, github_test, status, super_admin, org_admin_of, role}], cursor}` |
 | `GET /api/v1/changes?after=<cursor>&limit=<1-500>` | `{changes: [...], next, has_more}` |
 
 `key` is `org/cohort`; `sub` matches the `sub` claim in tokens. To link

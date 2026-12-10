@@ -99,7 +99,7 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"claims_supported": []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "azp",
-			"name", "preferred_username", "github", "email", "email_verified", "cohorts", "orgs", "super_admin"},
+			"name", "preferred_username", "github", "github_test", "email", "email_verified", "cohorts", "orgs", "super_admin"},
 	})
 }
 
@@ -387,6 +387,9 @@ func (s *Server) userClaims(u User, scope string) (map[string]any, error) {
 		c["name"] = u.Name
 		c["preferred_username"] = u.Email
 		c["github"] = u.GitHub
+		if u.TestGitHub() {
+			c["github_test"] = true // a test identity: apps must not call GitHub for it
+		}
 	}
 	if hasScope(scope, "email") {
 		c["email"] = u.Email
