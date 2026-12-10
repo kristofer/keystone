@@ -138,6 +138,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /set-password", s.handleSetPassword)
 	m.HandleFunc("POST /set-password/github", s.handleInviteGitHubStart)
 	m.HandleFunc("POST /logout", s.requireLogin(s.handleLogout))
+	m.HandleFunc("GET /end-session", s.handleEndSession)
+	m.HandleFunc("POST /end-session", s.handleEndSession)
 	m.HandleFunc("GET /{$}", s.requireLogin(s.handleDashboard))
 	m.HandleFunc("POST /account/password", s.requireLogin(s.handleChangePassword))
 	m.HandleFunc("POST /account/logout-everywhere", s.requireLogin(s.handleLogoutEverywhere))

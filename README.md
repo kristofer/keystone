@@ -227,8 +227,28 @@ where the person is a lead instructor (an organization admin); their role
 there is `instructor`, and they count as an instructor of every cohort in it.
 
 Keystone serves first-party applications, so it does not show a consent
-screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated
-logout, dynamic client registration, and signing key rotation.
+screen. Not yet supported: consent, `prompt=login`/`max_age`, back-channel or
+front-channel logout, dynamic client registration, and signing key rotation.
+
+### Signing out (RP-initiated logout)
+
+Discovery advertises `end_session_endpoint` (`/end-session`). To sign someone
+out of Keystone as well as the app, clear the app's own session and send the
+browser to:
+
+```
+<issuer>/end-session?id_token_hint=<the ID token>&post_logout_redirect_uri=<registered URI>&state=<optional>
+```
+
+- `post_logout_redirect_uri` must exactly match one of the app's **Post-sign-out
+  URIs** (Apps → Edit app; https, or http on localhost). The app is identified
+  by `client_id` or the hint's audience; if both are given they must agree.
+  Anything else shows an error and does not redirect.
+- With a valid `id_token_hint` for the signed-in person (it may be expired),
+  Keystone ends the session at once, then redirects with `state` appended.
+  Without one, Keystone asks the person to confirm first, so other sites cannot
+  sign people out.
+- Signing out of Keystone does not revoke tokens the app already holds.
 
 ### Agent guide: integrating an application
 
