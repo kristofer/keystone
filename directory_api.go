@@ -68,6 +68,7 @@ var changeTypes = map[string]string{
 	"user_disabled": "person", "user_enabled": "person", "user_deleted": "person",
 	"user_email_verified": "person", "profile_updated": "person",
 	"github_connected": "person", "github_disconnected": "person",
+	"github_test_identity_assigned": "person", "github_test_identity_removed": "person",
 	"user_super_admin_added": "person", "user_super_admin_removed": "person",
 	"cohort_member_added": "membership", "cohort_member_removed": "membership",
 	"cohort_member_role_changed": "membership",

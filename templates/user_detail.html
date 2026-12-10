@@ -7,7 +7,8 @@
   <header>
     <h2>{{.User.Name}}</h2>
     <p>{{.User.Email}} · <span class="badge">{{.User.Status}}</span>{{if .User.SuperAdmin}} <span class="badge">super admin</span>{{end}}</p>
-    {{if .User.GitHub}}<p>GitHub: <a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a></p>{{else}}<p>GitHub: not connected</p>{{end}}
+    {{if .User.TestGitHub}}<p>GitHub: <code>{{.User.GitHub}}</code> <span class="badge">Test identity</span>{{if not .TestGitHubActive}} <span class="badge" title="Test identities are off or use a different prefix (KEYSTONE_FAKE_GH, KEYSTONE_FAKE_GH_PATTERN)">inactive</span>{{end}}</p>
+    {{else if .User.GitHub}}<p>GitHub: <a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a></p>{{else}}<p>GitHub: not connected</p>{{end}}
   </header>
   {{if .TempPassword}}<p class="flash" role="status">Temporary password (shown once): <code>{{.TempPassword}}</code></p>{{end}}
   <p>Last sign-in: {{.LastLogin}}</p>
@@ -32,7 +33,15 @@
   {{if .User.GitHub}}
   <form method="post" action="/admin/users/{{.User.ID}}/github/disconnect">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <button type="submit">Disconnect GitHub</button>
+    <button type="submit">{{if .User.TestGitHub}}Remove test identity{{else}}Disconnect GitHub{{end}}</button>
+  </form>
+  {{else if .TestGitHub.Prefix}}
+  <form method="post" action="/admin/users/{{.User.ID}}/github/test-identity" hx-post="/admin/users/{{.User.ID}}/github/test-identity" hx-target="#user-details" hx-swap="outerHTML" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <p>For mock people: a test GitHub identity counts as a connected GitHub account while KEYSTONE_FAKE_GH is on, so they can use apps.</p>
+    <label>Identity <input name="login" maxlength="39" placeholder="{{.TestGitHub.Prefix}}1" aria-describedby="test-identity-help"></label>
+    <p id="test-identity-help">Leave blank for the next free number.</p>
+    <button type="submit">Assign test identity</button>
   </form>
   {{end}}
   {{if eq .User.Status "invited"}}

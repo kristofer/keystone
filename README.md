@@ -176,6 +176,11 @@ KEYSTONE_FAKE_GH_PATTERN=twaifake   # a prefix: twaifake1, twaifake2, …
   can't be connected. Pick a prefix nobody would choose by accident.
 - Turning the flag off is a kill switch: test identities count as not
   connected again (people see "Connect your GitHub account…"); nothing is deleted.
+- A super admin assigns one on the person's page (**Assign test identity**;
+  blank picks the next free number) and removes it with **Remove test
+  identity**. Both are audited (`github_test_identity_assigned`,
+  `github_test_identity_removed`) and appear in the directory change feed.
+  People lists, rosters and the person page show a **Test identity** badge.
 - Startup fails on an invalid setting and logs a warning while the flag is on.
   Leave it off in production except while testing.
 

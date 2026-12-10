@@ -235,11 +235,14 @@ type managedUserData struct {
 	AvailableCohorts []Cohort
 	Apps             []personAppAccess
 	Activity         []AuditEvent
+	TestGitHub       testGitHub // test identity settings, for the assign form
+	TestGitHubActive bool       // the person's test identity currently counts
 }
 
 func (s *Server) managedUser(id int64, sess Session) (managedUserData, error) {
 	u, err := s.store.UserByID(id)
-	d := managedUserData{User: u, CSRF: sess.CSRF, LastLogin: "Never"}
+	d := managedUserData{User: u, CSRF: sess.CSRF, LastLogin: "Never", TestGitHub: s.store.testGitHub,
+		TestGitHubActive: s.store.testGitHub.connected(u.GitHub, u.GitHubID)}
 	if err != nil {
 		return d, err
 	}
