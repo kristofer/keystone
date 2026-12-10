@@ -247,7 +247,7 @@ Discovery: `GET /.well-known/openid-configuration`
   cohorts retain access. Super admins can enter enabled apps without a grant.
   Refresh and introspection recheck access, so removing a grant or membership
   takes effect without waiting for a refresh token to expire. Existing apps
-  also require grants after upgrading. Everyone, including super admins, must
+  also require grants after upgrading. Everyone except super admins must
   connect GitHub before entering an app. Refresh and introspection also
   recheck profile completion.
 - **Scopes**: `openid`, `profile` (`name`, `preferred_username`, `github`, and

@@ -41,12 +41,12 @@ func (s *Store) checkAppAccess(q accessQuerier, userID int64, clientID string) (
 	if status != "active" {
 		return false, "Your account is not active yet.", nil
 	}
-	if !s.testGitHub.connected(github, githubID) {
-		return false, incompleteProfileReason, nil
-	}
-
+	// Super admins enter every enabled app; GitHub is for everyone else.
 	if superAdmin {
 		return true, "Super admin access is allowed.", nil
+	}
+	if !s.testGitHub.connected(github, githubID) {
+		return false, incompleteProfileReason, nil
 	}
 
 	var hasDirectGrant bool
