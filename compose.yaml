@@ -21,6 +21,9 @@ services:
       KEYSTONE_MAIL_FROM: ${KEYSTONE_MAIL_FROM:-}
       KEYSTONE_GITHUB_CLIENT_ID: ${KEYSTONE_GITHUB_CLIENT_ID:-}
       KEYSTONE_GITHUB_CLIENT_SECRET: ${KEYSTONE_GITHUB_CLIENT_SECRET:-}
+      # Test GitHub identities for mock cohorts (README: "Test GitHub identities").
+      KEYSTONE_FAKE_GH: ${KEYSTONE_FAKE_GH:-off}
+      KEYSTONE_FAKE_GH_PATTERN: ${KEYSTONE_FAKE_GH_PATTERN:-}
     volumes:
       - keystone-data:/data
 
