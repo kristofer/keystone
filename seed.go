@@ -169,13 +169,15 @@ func seedFromFile(store *Store, path, issuer string) (bool, error) {
 			}
 		}
 		var githubID any
-		if p.GitHubID > 0 {
+		if n, ok := store.testGitHub.number(p.GitHub); ok && p.GitHubID == 0 {
+			p.GitHub, githubID = store.testGitHub.login(n), -n // test identity (KEYSTONE_FAKE_GH)
+		} else if p.GitHubID > 0 {
 			if !validGitHubLogin(p.GitHub) {
 				return false, fmt.Errorf("person %q: github login %q is invalid", email, p.GitHub)
 			}
 			githubID = p.GitHubID
 		} else if p.GitHub != "" {
-			return false, fmt.Errorf("person %q: github needs github_id", email)
+			return false, fmt.Errorf("person %q: github needs github_id, or a test identity with KEYSTONE_FAKE_GH=on", email)
 		}
 		res, err := tx.Exec(`INSERT INTO users (email, name, password_hash, super_admin, created_at, status,
 			login_history_known, email_verified_at, github, github_id) VALUES (?, ?, ?, ?, ?, 'active', 1, ?, ?, ?)`,

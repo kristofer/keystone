@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -28,9 +31,15 @@ type csvImportRow struct {
 	Email    string
 	Name     string
 	Role     string
+	GitHub   string `json:",omitempty"` // test identity login, "auto", or ""
+	Password string `json:"-"`          // initial password for new people; never rendered
 	Category string
 	Problem  string
+	Note     string `json:",omitempty"`
 }
+
+// HasPassword is for the preview, which never shows the password itself.
+func (r csvImportRow) HasPassword() bool { return r.Password != "" }
 
 type csvImportData struct {
 	Cohort                             Cohort
@@ -39,9 +48,11 @@ type csvImportData struct {
 	Preview                            string
 	New, Existing, Already, Problems   []csvImportRow
 	Created, Added, Unchanged, Skipped int
+	Activated                          int
 	Messages                           []csvImportMessage
 	FailedRows                         []csvImportRow
 	ResultsURL                         string
+	TestGitHubPrefix                   string
 }
 
 type csvImportMessage struct {
@@ -53,8 +64,10 @@ type csvImportToken struct {
 	Kind                               string
 	Cohort                             int64
 	Expires                            int64
-	CSV                                string `json:",omitempty"`
+	CSV                                string `json:"-"`          // sealed into SealedCSV when signed
+	SealedCSV                          []byte `json:",omitempty"` // AES-GCM, so passwords never reach the page
 	Created, Added, Unchanged, Skipped int
+	Activated                          int            `json:",omitempty"`
 	Outbox                             []int64        `json:",omitempty"`
 	FailedRows                         []csvImportRow `json:",omitempty"`
 }
@@ -71,7 +84,21 @@ func (s *Server) csvImportLimit(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// csvAEAD encrypts the CSV carried in preview tokens; it may hold passwords.
+func (s *Server) csvAEAD() cipher.AEAD {
+	key := sha256.Sum256(append([]byte("keystone-csv-import-key\x00"), s.key.D.Bytes()...))
+	block, _ := aes.NewCipher(key[:])
+	aead, _ := cipher.NewGCM(block)
+	return aead
+}
+
 func (s *Server) signCSVToken(sess Session, token csvImportToken) string {
+	if token.CSV != "" {
+		aead := s.csvAEAD()
+		nonce := make([]byte, aead.NonceSize())
+		_, _ = rand.Read(nonce)
+		token.SealedCSV = aead.Seal(nonce, nonce, []byte(token.CSV), []byte(sess.CSRF))
+	}
 	data, _ := json.Marshal(token)
 	payload := base64.RawURLEncoding.EncodeToString(data)
 	mac := hmac.New(sha256.New, s.key.D.Bytes())
@@ -95,10 +122,24 @@ func (s *Server) readCSVToken(sess Session, raw, kind string, cohortID int64) (c
 	if err != nil || json.Unmarshal(data, &token) != nil || token.Kind != kind || token.Cohort != cohortID || token.Expires <= s.store.now().Unix() {
 		return csvImportToken{}, invalid("Invalid or expired import. Please preview the CSV again.")
 	}
+	if len(token.SealedCSV) > 0 {
+		aead := s.csvAEAD()
+		if len(token.SealedCSV) < aead.NonceSize() {
+			return csvImportToken{}, invalid("Invalid or expired import. Please preview the CSV again.")
+		}
+		plain, err := aead.Open(nil, token.SealedCSV[:aead.NonceSize()], token.SealedCSV[aead.NonceSize():], []byte(sess.CSRF))
+		if err != nil {
+			return csvImportToken{}, invalid("Invalid or expired import. Please preview the CSV again.")
+		}
+		token.CSV, token.SealedCSV = string(plain), nil
+	}
 	return token, nil
 }
 
-func parseCSVImport(raw string) ([]csvImportRow, error) {
+// parseCSVImport reads email,name and optional role columns. With test
+// GitHub identities on, optional github (a test identity or "auto") and
+// password columns set up mock people.
+func parseCSVImport(raw string, tg testGitHub) ([]csvImportRow, error) {
 	if len(raw) > csvImportMaxFile || !utf8.ValidString(raw) {
 		return nil, invalid("CSV must be valid UTF-8 and at most 128 KiB.")
 	}
@@ -111,8 +152,8 @@ func parseCSVImport(raw string) ([]csvImportRow, error) {
 	columns := map[string]int{}
 	for i, h := range header {
 		h = strings.ToLower(strings.TrimSpace(h))
-		if h != "email" && h != "name" && h != "role" {
-			return nil, invalid("CSV columns must be email, name and optional role.")
+		if h != "email" && h != "name" && h != "role" && h != "github" && h != "password" {
+			return nil, invalid("CSV columns must be email, name and optional role, github and password.")
 		}
 		if _, ok := columns[h]; ok {
 			return nil, invalid("CSV columns must not be repeated.")
@@ -126,6 +167,7 @@ func parseCSVImport(raw string) ([]csvImportRow, error) {
 		return nil, invalid("CSV requires a name column.")
 	}
 	seen := map[string]bool{}
+	seenGitHub := map[int64]bool{}
 	var rows []csvImportRow
 	for {
 		fields, err := reader.Read()
@@ -150,6 +192,12 @@ func parseCSVImport(raw string) ([]csvImportRow, error) {
 		if idx, ok := columns["role"]; ok && strings.TrimSpace(fields[idx]) != "" {
 			row.Role = strings.ToLower(strings.TrimSpace(fields[idx]))
 		}
+		if idx, ok := columns["github"]; ok {
+			row.GitHub = strings.TrimSpace(fields[idx])
+		}
+		if idx, ok := columns["password"]; ok {
+			row.Password = fields[idx]
+		}
 		email, emailErr := normalizeEmail(row.Email)
 		if emailErr != nil {
 			row.Problem = "Invalid email."
@@ -165,6 +213,8 @@ func parseCSVImport(raw string) ([]csvImportRow, error) {
 				row.Problem = "Invalid name."
 			} else if validRole(row.Role) != nil {
 				row.Problem = "Invalid role; use student, ta or instructor."
+			} else {
+				row.Problem = csvMockProblem(&row, tg, seenGitHub)
 			}
 		}
 		rows = append(rows, row)
@@ -173,6 +223,34 @@ func parseCSVImport(raw string) ([]csvImportRow, error) {
 		return nil, invalid("CSV contains no rows.")
 	}
 	return rows, nil
+}
+
+// csvMockProblem checks a row's github and password values, canonicalizing a
+// chosen test identity. It returns the row's problem, or "".
+func csvMockProblem(row *csvImportRow, tg testGitHub, seen map[int64]bool) string {
+	if row.GitHub == "" && row.Password == "" {
+		return ""
+	}
+	if !tg.enabled() {
+		return "github and password columns need test GitHub identities (KEYSTONE_FAKE_GH=on)."
+	}
+	if strings.EqualFold(row.GitHub, "auto") {
+		row.GitHub = "auto"
+	} else if row.GitHub != "" {
+		n, ok := tg.number(row.GitHub)
+		if !ok {
+			return fmt.Sprintf("%s is not a test identity (%s1, %s2, … or auto).", row.GitHub, tg.prefix, tg.prefix)
+		}
+		if seen[n] {
+			return tg.login(n) + " is repeated in this file."
+		}
+		seen[n] = true
+		row.GitHub = tg.login(n)
+	}
+	if row.Password != "" && len(row.Password) < minPasswordLength {
+		return fmt.Sprintf("Password must be at least %d characters.", minPasswordLength)
+	}
+	return ""
 }
 
 func (s *Server) classifyCSVRows(cohortID int64, rows []csvImportRow) error {
@@ -184,11 +262,24 @@ func (s *Server) classifyCSVRows(cohortID int64, rows []csvImportRow) error {
 		}
 		u, err := s.store.UserByEmail(row.Email)
 		if errors.Is(err, ErrNotFound) {
+			if n, ok := s.store.testGitHub.number(row.GitHub); ok {
+				var taken bool
+				if err := s.store.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE github_id = ?)`, -n).Scan(&taken); err != nil {
+					return err
+				}
+				if taken {
+					row.Category, row.Problem = "Problems", row.GitHub+" is already in use."
+					continue
+				}
+			}
 			row.Category = "New"
 			continue
 		}
 		if err != nil {
 			return err
+		}
+		if row.GitHub != "" || row.Password != "" {
+			row.Note = "GitHub and password are ignored for existing people."
 		}
 		_, err = s.store.MemberRole(cohortID, u.ID)
 		if errors.Is(err, ErrNotFound) {
@@ -216,6 +307,7 @@ func (s *Server) showCSV(w http.ResponseWriter, r *http.Request, status int, u U
 		return
 	}
 	d.CSRF = sess.CSRF
+	d.TestGitHubPrefix = s.store.testGitHub.Prefix()
 	p := newPage("Import CSV", u, sess, d)
 	p.Error = msg
 	if isHTMX(r) {
@@ -278,7 +370,7 @@ func (s *Server) handleCSVPreview(w http.ResponseWriter, r *http.Request, u User
 			return
 		}
 	}
-	rows, err := parseCSVImport(raw)
+	rows, err := parseCSVImport(raw, s.store.testGitHub)
 	if err == nil {
 		err = s.classifyCSVRows(c.ID, rows)
 	}
@@ -341,7 +433,7 @@ func (s *Server) handleCSVConfirm(w http.ResponseWriter, r *http.Request, u User
 	token, err := s.readCSVToken(sess, r.PostFormValue("preview"), "preview", c.ID)
 	var rows []csvImportRow
 	if err == nil {
-		rows, err = parseCSVImport(token.CSV)
+		rows, err = parseCSVImport(token.CSV, s.store.testGitHub)
 	}
 	if err != nil {
 		status, msg := userMessage(err)
@@ -358,7 +450,27 @@ func (s *Server) handleCSVConfirm(w http.ResponseWriter, r *http.Request, u User
 			continue
 		}
 		member, lookupErr := s.store.UserByEmail(row.Email)
-		if errors.Is(lookupErr, ErrNotFound) {
+		if errors.Is(lookupErr, ErrNotFound) && (row.GitHub != "" || row.Password != "") {
+			member, lookupErr = s.store.createMockMemberWithAudit(u.ID, row, c.ID, c.Name)
+			if lookupErr == nil {
+				if row.Password != "" {
+					result.Activated++
+				} else {
+					result.Created++
+					result.Outbox = append(result.Outbox, member.outboxID)
+					s.dispatchOutbox(member.outboxID)
+				}
+				continue
+			}
+			var ve *ValidationError
+			if errors.As(lookupErr, &ve) {
+				result.Skipped++
+				if len(result.FailedRows) < 10 {
+					result.FailedRows = append(result.FailedRows, csvImportRow{Line: row.Line, Problem: ve.Msg})
+				}
+				continue
+			}
+		} else if errors.Is(lookupErr, ErrNotFound) {
 			member, lookupErr = s.store.createInvitedMemberWithAudit(u.ID, row.Email, row.Name, c.ID, row.Role, c.Name)
 			if lookupErr == nil {
 				result.Created++
@@ -410,6 +522,7 @@ func (s *Server) handleCSVResults(w http.ResponseWriter, r *http.Request, u User
 		return
 	}
 	d.Created, d.Added, d.Unchanged, d.Skipped = token.Created, token.Added, token.Unchanged, token.Skipped
+	d.Activated = token.Activated
 	d.FailedRows = token.FailedRows
 	for _, id := range token.Outbox {
 		var m csvImportMessage

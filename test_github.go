@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -104,6 +105,18 @@ func (s *Store) assignTestGitHub(actorID, userID int64, raw string) (string, err
 		return "", err
 	}
 	defer tx.Rollback()
+	login, err := s.assignTestGitHubTx(tx, actorID, userID, raw)
+	if err != nil {
+		return "", err
+	}
+	return login, tx.Commit()
+}
+
+// assignTestGitHubTx is assignTestGitHub inside the caller's transaction.
+func (s *Store) assignTestGitHubTx(tx *sql.Tx, actorID, userID int64, raw string) (string, error) {
+	if !s.testGitHub.enabled() {
+		return "", invalid("Test GitHub identities are off (KEYSTONE_FAKE_GH).")
+	}
 	var github string
 	var githubID *int64
 	if err := tx.QueryRow(`SELECT github, github_id FROM users WHERE id = ?`, userID).Scan(&github, &githubID); err != nil {
@@ -113,7 +126,7 @@ func (s *Store) assignTestGitHub(actorID, userID int64, raw string) (string, err
 		return "", invalid("This person already has a GitHub account (%s). Remove it first.", github)
 	}
 	var n int64
-	if raw = strings.TrimSpace(raw); raw == "" {
+	if raw = strings.TrimSpace(raw); raw == "" || strings.EqualFold(raw, "auto") {
 		if err := tx.QueryRow(`SELECT COALESCE(MAX(-github_id), 0) + 1 FROM users WHERE github_id < 0`).Scan(&n); err != nil {
 			return "", err
 		}
@@ -124,7 +137,7 @@ func (s *Store) assignTestGitHub(actorID, userID int64, raw string) (string, err
 		}
 	}
 	login := s.testGitHub.login(n)
-	_, err = tx.Exec(`UPDATE users SET github = ?, github_id = ?, github_epoch = github_epoch + 1 WHERE id = ?`, login, -n, userID)
+	_, err := tx.Exec(`UPDATE users SET github = ?, github_id = ?, github_epoch = github_epoch + 1 WHERE id = ?`, login, -n, userID)
 	if isUnique(err) {
 		return "", invalid("%s is already in use.", login)
 	}
@@ -139,7 +152,71 @@ func (s *Store) assignTestGitHub(actorID, userID int64, raw string) (string, err
 	if err := recordAuditWithDetail(tx, &actorID, "github_test_identity_assigned", "user", strconv.FormatInt(userID, 10), login); err != nil {
 		return "", err
 	}
-	return login, tx.Commit()
+	return login, nil
+}
+
+// createMockMemberWithAudit creates a mock person from a CSV row and adds them
+// to the cohort. With a password they are active at once (no invite email);
+// without one they are invited as usual. A github value assigns a test identity.
+func (s *Store) createMockMemberWithAudit(actor int64, row csvImportRow, cohortID int64, cohortName string) (User, error) {
+	email, err := normalizeEmail(row.Email)
+	if err != nil {
+		return User{}, err
+	}
+	name, err := validName(row.Name)
+	if err != nil {
+		return User{}, err
+	}
+	if err := validRole(row.Role); err != nil {
+		return User{}, err
+	}
+	hash, status, action := "", "invited", "user_invited"
+	if row.Password != "" {
+		if hash, err = hashPassword(row.Password); err != nil {
+			return User{}, err
+		}
+		status, action = "active", "user_created"
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	at := s.now().Unix()
+	res, err := tx.Exec(`INSERT INTO users (email, name, password_hash, super_admin, created_at, status, login_history_known)
+		VALUES (?, ?, ?, 0, ?, ?, 1)`, email, name, hash, at, status)
+	if isUnique(err) {
+		return User{}, ErrConflict
+	}
+	if err != nil {
+		return User{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return User{}, err
+	}
+	u := User{ID: id, Email: email, Name: name, Status: status, LoginHistoryKnown: true}
+	if err := recordAuditWithDetailAt(tx, &actor, action, "user", strconv.FormatInt(id, 10), name+" <"+email+">", at); err != nil {
+		return User{}, err
+	}
+	if _, _, err := setMemberTx(tx, cohortID, id, row.Role); err != nil {
+		return User{}, err
+	}
+	if err := recordAuditWithDetailAt(tx, &actor, "cohort_member_added", "cohort_member",
+		strconv.FormatInt(cohortID, 10)+":"+strconv.FormatInt(id, 10), name+" <"+email+"> added to "+cohortName+" as "+row.Role, at); err != nil {
+		return User{}, err
+	}
+	if row.GitHub != "" {
+		if u.GitHub, err = s.assignTestGitHubTx(tx, actor, id, row.GitHub); err != nil {
+			return User{}, err
+		}
+	}
+	if status == "invited" {
+		if u.outboxID, err = queueEmailTx(tx, s.now(), id, email, "invite", "", "", ""); err != nil {
+			return User{}, err
+		}
+	}
+	return u, tx.Commit()
 }
 
 func (s *Server) handleAssignTestGitHub(w http.ResponseWriter, r *http.Request, actor User, sess Session) {

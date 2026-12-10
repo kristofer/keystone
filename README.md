@@ -182,6 +182,23 @@ KEYSTONE_FAKE_GH_PATTERN=twaifake   # a prefix: twaifake1, twaifake2, …
   `github_test_identity_removed`) and appear in the directory change feed.
   People lists, rosters and the person page show a **Test identity** badge.
 - Startup fails on an invalid setting and logs a warning while the flag is on.
+
+To build a mock cohort in one step, import a CSV on the cohort's page with the
+optional `github` and `password` columns (new people only; existing people are
+added to the cohort unchanged):
+
+```csv
+email,name,role,github,password
+mock1@example.com,Mock Student One,student,auto,mock-password-1
+mock2@example.com,Mock Student Two,student,auto,mock-password-2
+mock-ta@example.com,Mock TA,ta,twaifake50,mock-password-3
+```
+
+`auto` takes the next number after the highest in use. People with a password
+are active at once and get no invite email. The preview never shows passwords,
+and the CSV it carries to the confirm step is encrypted. The seed file
+(`KEYSTONE_SEED_FILE`) also accepts `"github": "twaifake3"` without a
+`github_id` while the flag is on.
   Leave it off in production except while testing.
 
 ## App contract (v1)
