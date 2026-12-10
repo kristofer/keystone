@@ -114,6 +114,7 @@ sign-in change. Everything else is in order.
 
 ```
 Phase 0 ──► Phase 1 (Keystone) ──► Phase 2 (Horizon on Keystone) ──► Phase 3 (Horizon cleanup) ──┐
+                                         └──► Phase 2A (test GitHub identities)                    │
    │                                                                                               ├──► Phase 5 (Horizon ↔ Scaena API) ──► Phase 6 (Scaena on Keystone)
    └──────► Phase 4 (boards, Horizon) ─────────────────────────────────────────────────────────────┘
 ```
@@ -164,6 +165,37 @@ Horizon repo. Behind `HORIZON_AUTH=keystone` until Phase 3 removes the old path.
 9. **Local dev:** a compose file runs Keystone (seeded) and Horizon together.
 
 **Done when:** a seeded student, TA, instructor and super admin can each sign in through Keystone and see the right pages; a cohort-wide task assignment reaches members who have never signed in; removing someone from a cohort in Keystone removes their Horizon membership within about 5 minutes; tests cover the callback's failure cases (bad state, bad nonce, wrong audience, expired token, user without app access).
+
+### Phase 2A · Test GitHub identities
+
+Mostly Keystone. Requested Dec 10, 2026 for testing running deployments with mock cohorts.
+
+Keystone lets people into apps only after they connect GitHub, so fake students with
+made-up emails can't reach Horizon. Phase 2A adds an opt-in namespace of test GitHub
+identities that count as connected:
+
+- `KEYSTONE_FAKE_GH=on` turns it on (off by default). `KEYSTONE_FAKE_GH_PATTERN=twaifake`
+  is a prefix: test identities are the prefix plus digits (`twaifake1`, `twaifake2`).
+- Stored with a negative `github_id` (`-1`, `-2`), so they can never collide with real
+  GitHub accounts. Test people sign in with a password, never with GitHub.
+- Turning the flag off makes test identities count as not connected again (a kill
+  switch); the data stays. Only super admins assign them, and every change is audited.
+- Apps learn about them through an additive `github_test: true` claim and directory
+  field, and must not call GitHub for those logins. Horizon needs no flag of its own:
+  in Keystone mode it doesn't call GitHub with people's logins.
+
+| Item | Repo | Issue |
+| --- | --- | --- |
+| 1. Config, access rule and kill switch | Keystone | #45 |
+| 2. Assign or remove test identities on the person page | Keystone | #46 |
+| 3. CSV import (`github`, `password` columns) and seed support | Keystone | #47 |
+| 4. `github_test` claim and directory field | Keystone | #48 |
+| 5. Show test people; mock-cohort testing docs | Horizon | ZipCodeCore/horizon#266 |
+
+**Done when:** with the flag on, a super admin imports a CSV of mock students with
+`github=auto` and initial passwords; those people sign in to Horizon through Keystone
+and appear with a "test" badge; with the flag off, they are refused with "Connect your
+GitHub account…".
 
 ### Phase 3 · Horizon removes its duplicate identity code
 
