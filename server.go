@@ -201,6 +201,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /admin/activity", s.requireSuperAdmin(s.handleActivity))
 
 	m.HandleFunc("GET /cohorts/{id}", s.requireLogin(s.handleCohort))
+	m.HandleFunc("GET /cohort/{org}/{cohort}", s.requireLogin(s.handleCohortByKey))
 	m.HandleFunc("POST /cohorts/{id}/members", s.requireLogin(s.handleAddMember))
 	m.HandleFunc("POST /cohorts/{id}/members/{uid}/remove", s.requireLogin(s.handleRemoveMember))
 	m.HandleFunc("POST /cohorts/{id}/members/{uid}/verify-email", s.requireLogin(s.handleCohortVerifyEmail))

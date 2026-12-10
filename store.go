@@ -397,6 +397,11 @@ func (s *Store) CohortByID(id int64) (Cohort, error) {
 	return scanCohort(s.db.QueryRow(`SELECT `+cohortCols+` FROM cohorts c JOIN orgs o ON o.id = c.org_id WHERE c.id = ?`, id))
 }
 
+// CohortByKey finds a cohort by its org and cohort slugs.
+func (s *Store) CohortByKey(org, cohort string) (Cohort, error) {
+	return scanCohort(s.db.QueryRow(`SELECT `+cohortCols+` FROM cohorts c JOIN orgs o ON o.id = c.org_id WHERE o.slug = ? AND c.slug = ?`, org, cohort))
+}
+
 func (s *Store) ListCohorts(orgID int64) ([]Cohort, error) {
 	rows, err := s.db.Query(`SELECT `+cohortCols+` FROM cohorts c JOIN orgs o ON o.id = c.org_id WHERE c.org_id = ? AND c.archived_at IS NULL ORDER BY c.name`, orgID)
 	if err != nil {
