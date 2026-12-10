@@ -151,6 +151,29 @@ answers "Check your email", whether or not the address already has an account;
 an invited address gets a fresh invite and an existing account is left alone.
 Sign-up is limited to 10 attempts per IP address and 3 per email per hour.
 
+## App contract (v1)
+
+What apps (Horizon, Scaena, and others) can rely on. Details are in the
+sections below; the cross-app plan is in
+[Horizon-Partnership-Plan.md](Horizon-Partnership-Plan.md).
+
+| Topic | Contract |
+| --- | --- |
+| Person key | `(iss, sub)`. `sub` is Keystone's user id as a string. Never match people by email, which can change. |
+| Sign-in | Authorization code flow with PKCE via discovery (`/.well-known/openid-configuration`). People sign in with a password or GitHub; apps don't see which. |
+| Scopes | `openid profile email cohorts`, plus `offline_access` only if the app needs refresh tokens. |
+| `cohorts` claim | `[{org, cohort, name, role, archived}]`, `role` is `student`, `ta` or `instructor`. Plus `orgs` (`[{org, name, role: "instructor"}]`, lead instructors) and `super_admin`. |
+| Cohort key | `org/cohort` slugs. An org slug is fixed once it has cohorts. |
+| App access | Granted per app to cohorts and people. Apps get `access_denied` at `/authorize` when not granted; refresh and introspection recheck. |
+| Directory | `/api/v1/cohorts`, `/api/v1/cohorts/{org}/{cohort}/members`, `/api/v1/changes` with a `directory.read` service token. |
+| Service tokens | `client_credentials` with API scopes a super admin allows per app; one API (`aud`) per token. Receiving APIs check `active`, `aud` and `scope` with `/introspect`. Scopes: `directory.read` (aud `keystone`), `horizon.activity.write` and `horizon.board.write` (aud `horizon`). |
+| Sign-out | Clear the app session, then send the browser to `end_session_endpoint` with `id_token_hint` and a registered `post_logout_redirect_uri`. |
+| Public learners | Sign up at `/signup/public-learners` (when enabled) and join that org's sign-up cohort. |
+| Local development | `KEYSTONE_SEED_FILE=dev/seed.json` gives fixed dev apps (`horizon-dev`, `scaena-dev`) and people. |
+
+Changes that break this contract get a new version here and a note in the
+release.
+
 ## OpenID Connect
 
 Discovery: `GET /.well-known/openid-configuration`
