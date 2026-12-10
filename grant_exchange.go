@@ -71,7 +71,7 @@ func (s *Store) exchangeGrantTx(tx *sql.Tx, kind, raw, clientID, redirect, verif
 	if err != nil {
 		return exchangedGrant{}, err
 	}
-	allowed, reason, accessErr := checkAppAccess(tx, uid, clientID)
+	allowed, reason, accessErr := s.checkAppAccess(tx, uid, clientID)
 	if accessErr != nil || !allowed {
 		if accessErr != nil {
 			log.Printf("check application access during grant exchange: %v", accessErr)

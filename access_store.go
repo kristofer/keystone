@@ -11,7 +11,7 @@ type accessQuerier interface {
 
 const incompleteProfileReason = "Connect your GitHub account to complete your profile."
 
-func checkAppAccess(q accessQuerier, userID int64, clientID string) (bool, string, error) {
+func (s *Store) checkAppAccess(q accessQuerier, userID int64, clientID string) (bool, string, error) {
 	var status, github string
 	var githubID *int64
 	var superAdmin bool
@@ -41,7 +41,7 @@ func checkAppAccess(q accessQuerier, userID int64, clientID string) (bool, strin
 	if status != "active" {
 		return false, "Your account is not active yet.", nil
 	}
-	if github == "" || githubID == nil {
+	if !s.testGitHub.connected(github, githubID) {
 		return false, incompleteProfileReason, nil
 	}
 

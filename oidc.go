@@ -206,7 +206,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/account/password", http.StatusFound)
 		return
 	}
-	allowed, reason, accessErr := checkAppAccess(s.store.db, u.ID, client.ID)
+	allowed, reason, accessErr := s.store.checkAppAccess(s.store.db, u.ID, client.ID)
 	if accessErr == nil && !allowed && reason == incompleteProfileReason {
 		if hasScope(q.Get("prompt"), "none") {
 			fail("interaction_required", "profile completion is required")
@@ -448,7 +448,7 @@ func (s *Server) handleUserinfo(w http.ResponseWriter, r *http.Request) {
 		unauthorized("insufficient_scope", "the openid scope is required", http.StatusForbidden)
 		return
 	}
-	allowed, _, err := checkAppAccess(s.store.db, t.UserID, t.ClientID)
+	allowed, _, err := s.store.checkAppAccess(s.store.db, t.UserID, t.ClientID)
 	if err != nil || !allowed {
 		unauthorized("invalid_token", "access is no longer permitted", http.StatusUnauthorized)
 		return
@@ -496,7 +496,7 @@ func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 	}
 	denied, reason := false, ""
 	if t.UserID != 0 {
-		allowed, message, accessErr := checkAppAccess(s.store.db, t.UserID, t.ClientID)
+		allowed, message, accessErr := s.store.checkAppAccess(s.store.db, t.UserID, t.ClientID)
 		denied, reason = !allowed, message
 		if accessErr != nil {
 			log.Printf("check application access during introspection: %v", accessErr)

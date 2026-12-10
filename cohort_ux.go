@@ -58,7 +58,7 @@ func (s *Server) cohortRosterData(c Cohort, csrf string) (membersData, error) {
 		if m.Status != "invited" && !(m.Status == "disabled" && m.StatusBeforeDisabled == "invited") {
 			d.Accepted++
 		}
-		if m.GitHub == "" || m.GitHubID == nil {
+		if !s.store.testGitHub.connected(m.GitHub, m.GitHubID) {
 			d.NotConnected++
 		}
 		d.Members = append(d.Members, m)

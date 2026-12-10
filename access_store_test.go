@@ -30,7 +30,7 @@ func TestCheckAppAccessOrderAndGrants(t *testing.T) {
 
 	assertAccess := func(userID int64, clientID string, wantAllowed bool, wantReason string) {
 		t.Helper()
-		allowed, reason, err := checkAppAccess(store.db, userID, clientID)
+		allowed, reason, err := store.checkAppAccess(store.db, userID, clientID)
 		if err != nil {
 			t.Fatalf("checkAppAccess(%d, %q): %v", userID, clientID, err)
 		}

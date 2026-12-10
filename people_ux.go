@@ -140,7 +140,7 @@ func (s *Store) personOverview(userID int64, orgAdmins []Org) ([]personCohort, [
 	}
 	access := make([]personAppAccess, 0, len(apps))
 	for _, app := range apps {
-		allowed, reason, err := checkAppAccess(s.db, userID, app.ID)
+		allowed, reason, err := s.checkAppAccess(s.db, userID, app.ID)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -281,7 +281,9 @@ func (s *Store) peoplePageData(r *http.Request) (peoplePageData, error) {
 		args = append(args, q.Cohort)
 	}
 	if q.Profile == "incomplete" {
-		conditions = append(conditions, "(u.github = '' OR u.github_id IS NULL)")
+		cond, condArgs := s.testGitHub.incompleteSQL("u")
+		conditions = append(conditions, cond)
+		args = append(args, condArgs...)
 	}
 	if q.SignIn == "never" {
 		conditions = append(conditions, "(u.last_login_at IS NULL AND u.login_history_known = 1)")
@@ -362,7 +364,7 @@ func (s *Store) peoplePageData(r *http.Request) (peoplePageData, error) {
 			}
 			hasAccess := false
 			for _, app := range candidates {
-				allowed, _, err := checkAppAccess(s.db, item.User.ID, app.ID)
+				allowed, _, err := s.checkAppAccess(s.db, item.User.ID, app.ID)
 				if err != nil {
 					return peoplePageData{}, err
 				}

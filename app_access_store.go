@@ -62,7 +62,7 @@ func (s *Store) appAccess(id, csrf string) (appAccessData, error) {
 		return d, err
 	}
 	for _, user := range d.Users {
-		allowed, _, err := checkAppAccess(tx, user.ID, id)
+		allowed, _, err := s.checkAppAccess(tx, user.ID, id)
 		if err != nil {
 			return d, err
 		}

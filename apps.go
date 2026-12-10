@@ -230,7 +230,7 @@ func (s *Server) handleCheckAppAccess(w http.ResponseWriter, r *http.Request, u 
 	if err == nil {
 		var allowed bool
 		var reason string
-		allowed, reason, err = checkAppAccess(s.store.db, person.ID, id)
+		allowed, reason, err = s.store.checkAppAccess(s.store.db, person.ID, id)
 		if err == nil {
 			result = &accessCheck{Email: person.Email, Allowed: allowed, Reason: reason}
 		}
