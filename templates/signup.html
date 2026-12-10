@@ -1,0 +1,19 @@
+{{define "content"}}
+<div id="signup">
+{{if .Data.Done}}{{template "signup-done" .Data}}{{else}}
+<p>Create a {{.Data.Org.Name}} account{{with .Data.AppName}} to use {{.}}{{end}}. We'll email you a link to finish setting it up.</p>
+<form method="post" action="/signup/{{.Data.Org.Slug}}" hx-post="/signup/{{.Data.Org.Slug}}" hx-target="#signup" class="card">
+  {{with .Data.ClientID}}<input type="hidden" name="client_id" value="{{.}}">{{end}}
+  <label>Email <input type="email" name="email" value="{{.Data.Email}}" required autocomplete="email" autofocus></label>
+  <label>Name <input name="name" value="{{.Data.Name}}" required maxlength="200" autocomplete="name"></label>
+  <button type="submit" class="ta-btn">Create account</button>
+</form>
+<p>Already have an account? <a href="/login">Sign in</a>.</p>
+{{end}}
+</div>
+{{end}}
+
+{{define "signup-done"}}
+<p class="flash" role="status">Check your email. If this address can be used to sign up, a link to finish creating your account is on its way. It expires in a few days.</p>
+<p>If you already have an account, <a href="/login">sign in</a> or use <a href="/forgot-password">Forgot password</a>.</p>
+{{end}}

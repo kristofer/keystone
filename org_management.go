@@ -15,6 +15,11 @@ type orgSettingsData struct {
 	Admins          []User
 	AvailableAdmins []User
 	CSRF            string
+	// Public sign-up: the chosen cohort (0 = off), the org's active cohorts
+	// to choose from, and the public link when it is on.
+	SignupCohortID int64
+	SignupCohorts  []Cohort
+	SignupURL      string
 }
 
 func (s *Server) orgSettings(id int64, sess Session) (orgSettingsData, error) {
@@ -34,6 +39,28 @@ func (s *Server) orgSettings(id int64, sess Session) (orgSettingsData, error) {
 	d.AvailableAdmins, err = s.store.AvailableOrgAdminUsers(id)
 	if err != nil {
 		return d, err
+	}
+	if d.SignupCohortID, err = s.store.orgSignupCohort(id); err != nil {
+		return d, err
+	}
+	active, err := s.store.db.Query(`SELECT id, slug, name FROM cohorts WHERE org_id = ? AND archived_at IS NULL ORDER BY name`, id)
+	if err != nil {
+		return d, err
+	}
+	for active.Next() {
+		var c Cohort
+		if err := active.Scan(&c.ID, &c.Slug, &c.Name); err != nil {
+			active.Close()
+			return d, err
+		}
+		d.SignupCohorts = append(d.SignupCohorts, c)
+	}
+	active.Close()
+	if err := active.Err(); err != nil {
+		return d, err
+	}
+	if d.SignupCohortID != 0 {
+		d.SignupURL = s.issuer + "/signup/" + d.Org.Slug
 	}
 	rows, err := s.store.db.Query(`SELECT id, slug, name FROM cohorts WHERE org_id = ? AND archived_at IS NOT NULL ORDER BY name`, id)
 	if err != nil {
@@ -115,6 +142,39 @@ func (s *Server) handleUpdateOrg(w http.ResponseWriter, r *http.Request, u User,
 		return
 	}
 	err := s.updateOrg(id, u.ID, r.PostFormValue("slug"), r.PostFormValue("name"))
+	if err == nil && isHTMX(r) {
+		var d orgSettingsData
+		d, err = s.orgSettings(id, sess)
+		if err == nil {
+			s.execute(w, http.StatusOK, "org-settings.html", "org-settings", d)
+			return
+		}
+	}
+	s.formResult(w, r, err, func(status int, msg string) { s.showOrgSettings(w, r, u, sess, status, msg) },
+		"", "", nil, "/admin/orgs/"+strconv.FormatInt(id, 10)+"/settings")
+}
+
+// handleSetOrgSignup turns public sign-up on or off (POST /admin/orgs/{id}/signup).
+func (s *Server) handleSetOrgSignup(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.renderError(w, r, http.StatusNotFound, "Organization not found.")
+		return
+	}
+	var cohortID int64
+	var err error
+	if raw := r.PostFormValue("cohort_id"); raw != "" {
+		if cohortID, err = strconv.ParseInt(raw, 10, 64); err != nil || cohortID <= 0 {
+			err = invalid("choose an active cohort of this organization")
+		}
+	}
+	if err == nil {
+		err = s.store.setOrgSignupCohort(u.ID, id, cohortID)
+	}
+	if errors.Is(err, ErrNotFound) {
+		s.renderError(w, r, http.StatusNotFound, "Organization not found.")
+		return
+	}
 	if err == nil && isHTMX(r) {
 		var d orgSettingsData
 		d, err = s.orgSettings(id, sess)

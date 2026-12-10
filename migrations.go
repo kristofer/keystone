@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 9
+const currentSchemaVersion = 10
 
 type migrationExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -236,6 +236,22 @@ var schemaMigrations = []struct {
 		apply: func(tx migrationExecutor) error {
 			_, err := tx.ExecContext(context.Background(), `ALTER TABLE clients ADD COLUMN post_logout_uris TEXT NOT NULL DEFAULT ''`)
 			return err
+		},
+	},
+	{
+		// Public sign-up: an org's sign-up cohort (NULL = sign-up off), and the
+		// app a person signed up from, offered once after they activate.
+		version: 10,
+		apply: func(tx migrationExecutor) error {
+			for _, statement := range []string{
+				`ALTER TABLE orgs ADD COLUMN signup_cohort_id INTEGER REFERENCES cohorts(id) ON DELETE SET NULL`,
+				`ALTER TABLE users ADD COLUMN signup_client TEXT NOT NULL DEFAULT ''`,
+			} {
+				if _, err := tx.ExecContext(context.Background(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	},
 }

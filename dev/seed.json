@@ -1,0 +1,42 @@
+{
+  "orgs": [
+    {"slug": "zcw", "name": "Zip Code Wilmington", "cohorts": [
+      {"slug": "java-2026", "name": "Java 2026"},
+      {"slug": "agentic-2027", "name": "Agentic Systems 2027"}
+    ]},
+    {"slug": "public-learners", "name": "Public Learners", "cohorts": [
+      {"slug": "everyone", "name": "Everyone"}
+    ], "signup_cohort": "everyone"}
+  ],
+  "people": [
+    {"email": "admin@example.com", "name": "Ada Admin", "password": "devpassword123", "super_admin": true,
+     "github": "ada-admin-dev", "github_id": 900001},
+    {"email": "ivy@example.com", "name": "Ivy Instructor", "password": "devpassword123",
+     "github": "ivy-instructor-dev", "github_id": 900002,
+     "memberships": [{"cohort": "zcw/java-2026", "role": "instructor"}, {"cohort": "zcw/agentic-2027", "role": "instructor"}],
+     "org_admin_of": ["zcw"]},
+    {"email": "tia@example.com", "name": "Tia TA", "password": "devpassword123",
+     "github": "tia-ta-dev", "github_id": 900003,
+     "memberships": [{"cohort": "zcw/agentic-2027", "role": "ta"}]},
+    {"email": "sam@example.com", "name": "Sam Student", "password": "devpassword123",
+     "github": "sam-student-dev", "github_id": 900004,
+     "memberships": [{"cohort": "zcw/java-2026", "role": "student"}, {"cohort": "zcw/agentic-2027", "role": "student"}]},
+    {"email": "pat@example.com", "name": "Pat Public", "password": "devpassword123",
+     "github": "pat-public-dev", "github_id": 900005,
+     "memberships": [{"cohort": "public-learners/everyone", "role": "student"}]}
+  ],
+  "apps": [
+    {"id": "horizon-dev", "name": "Horizon (dev)", "secret": "horizon-dev-secret-change-me",
+     "home_url": "http://localhost:8080/", "description": "Courses, boards and progress",
+     "redirect_uris": ["http://localhost:8080/auth/callback"], "post_logout_uris": ["http://localhost:8080/"],
+     "api_scopes": ["directory.read"],
+     "grants": [{"cohort": "zcw/java-2026"}, {"cohort": "zcw/agentic-2027"}, {"cohort": "public-learners/everyone"}]},
+    {"id": "scaena-dev", "name": "Scaena (dev)", "secret": "scaena-dev-secret-change-me",
+     "home_url": "http://localhost:8090/", "description": "Hands-on labs and incidents",
+     "redirect_uris": ["http://localhost:8090/auth/callback"], "post_logout_uris": ["http://localhost:8090/"],
+     "api_scopes": ["horizon.activity.write", "horizon.board.write"],
+     "grants": [{"cohort": "zcw/agentic-2027"}]},
+    {"id": "billboard-dev", "name": "Billboard (dev)", "home_url": "http://localhost:8081/",
+     "redirect_uris": ["http://localhost:8081/callback"], "grants": [{"cohort": "zcw/java-2026"}]}
+  ]
+}

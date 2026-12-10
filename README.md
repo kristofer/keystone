@@ -38,6 +38,8 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
 | `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD` | — | SMTP credentials |
 | `KEYSTONE_MAIL_FROM` | — | Sender address, e.g. `Keystone <noreply@example.com>` |
 | `KEYSTONE_GITHUB_CLIENT_ID`, `KEYSTONE_GITHUB_CLIENT_SECRET` | — | GitHub OAuth app credentials for profile connection |
+| `KEYSTONE_SEED_FILE` | — | Development only: JSON of orgs, people and apps loaded into an empty database (see `dev/seed.json`) |
+| `KEYSTONE_SEED_ALLOW_REMOTE` | — | Set to `1` to allow seeding with a non-loopback issuer |
 
 Sign in at `/login`, then use **Organizations**, **Users** and **Clients** to
 set things up. Instructors and TAs can view rosters from the dashboard; super
@@ -47,6 +49,24 @@ grants are revoked. Super admins can mark an email verified on that page;
 instructors and organization admins can do so for members on an active cohort's
 roster. Verify the address out of band first: this asserts `email_verified` to
 applications. Verification does not activate an invited or disabled account.
+
+### Local multi-app development
+
+`KEYSTONE_SEED_FILE=dev/seed.json` loads a known set of organizations, cohorts,
+people (`admin@`, `ivy@` instructor, `tia@` TA, `sam@` student and `pat@` public
+learner, all `@example.com` with password `devpassword123` and a connected
+GitHub) and apps with fixed client IDs and secrets (`horizon-dev`,
+`scaena-dev`, `billboard-dev`) into an **empty** database, so Horizon and Scaena
+can sign in against a real local Keystone:
+
+```sh
+KEYSTONE_SEED_FILE=dev/seed.json ./keystone -addr :9210 -db dev.db -issuer http://localhost:9210
+```
+
+The file is ignored, with a log line, once the database has any people, orgs
+or apps. Keystone refuses to start with a seed file and a non-loopback issuer
+unless `KEYSTONE_SEED_ALLOW_REMOTE=1`, so dev secrets don't reach production.
+A bad file stops startup and leaves the database untouched.
 
 Run Keystone behind TLS in production. With an `https` issuer the session cookie
 is marked `Secure`.
@@ -117,6 +137,19 @@ points them to **Forgot password** to add one. Disconnecting GitHub from an
 account without a password leaves the person needing a reset link to get back
 in. Starts are limited to 30 per IP address per 15 minutes, and each attempt is
 bound to the starting browser by a short-lived cookie.
+
+**Public sign-up.** An organization can let anyone create an account (used for
+public learners in the `public-learners` organization). On the organization's
+settings page, choose a **sign-up cohort**; sign-up is off until one is chosen.
+The public link is `<issuer>/signup/<org-slug>`, and
+`?client_id=<app id>` names the app to return to. Signing up creates an invited
+account in that cohort (as a student) and sends the normal invite email, so the
+person confirms their address and then sets a password or continues with GitHub.
+Grant apps to the sign-up cohort as usual. After activation the dashboard shows
+a one-time "Continue to <app>" link to that app's home URL. The page always
+answers "Check your email", whether or not the address already has an account;
+an invited address gets a fresh invite and an existing account is left alone.
+Sign-up is limited to 10 attempts per IP address and 3 per email per hour.
 
 ## OpenID Connect
 
@@ -199,7 +232,7 @@ touched, so changes can be applied idempotently:
 
 | `type` | Actions | Fields |
 | --- | --- | --- |
-| `person` | `user_created`, `user_invited`, `user_updated`, `user_disabled`, `user_enabled`, `user_deleted`, `user_email_verified`, `profile_updated`, `github_connected`, `github_disconnected`, `user_super_admin_added`, `user_super_admin_removed` | `sub`, `person` |
+| `person` | `user_created`, `user_invited`, `user_signed_up`, `user_updated`, `user_disabled`, `user_enabled`, `user_deleted`, `user_email_verified`, `profile_updated`, `github_connected`, `github_disconnected`, `user_super_admin_added`, `user_super_admin_removed` | `sub`, `person` |
 | `membership` | `cohort_member_added`, `cohort_member_removed`, `cohort_member_role_changed` | `sub`, `cohort`, `member` (person plus `role`) |
 | `cohort` | `cohort_created`, `cohort_updated`, `cohort_archived`, `cohort_unarchived` | `cohort`, `cohort_state` |
 | `org_admin` | `org_admin_added`, `org_admin_removed` | `sub`, `org`, `person` (its `org_admin_of` is current) |

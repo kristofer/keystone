@@ -11,6 +11,21 @@
   {{if .Locked}}<p>The slug is locked because this organization has cohorts.</p>{{end}}
   <button type="submit">Save organization</button>
 </form>
+<section aria-labelledby="signup-heading">
+  <h2 id="signup-heading">Public sign-up</h2>
+  <p>Let anyone create an account in this organization. New accounts join the chosen cohort as students and must confirm their email before they can sign in. Grant apps to that cohort.</p>
+  {{with .SignupURL}}<p>Sign-up link: <code>{{.}}</code> (add <code>?client_id=…</code> to return people to an app).</p>{{end}}
+  <form method="post" action="/admin/orgs/{{.Org.ID}}/signup" hx-post="/admin/orgs/{{.Org.ID}}/signup" hx-target="#org-settings" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Sign-up cohort
+      <select name="cohort_id">
+        <option value="">Off</option>
+        {{range .SignupCohorts}}<option value="{{.ID}}" {{if eq .ID $.SignupCohortID}}selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <button type="submit">Save sign-up</button>
+  </form>
+</section>
 <h2>Archived cohorts</h2>
 {{with .Archived}}<ul>{{range .}}<li><a href="/admin/cohorts/{{.ID}}/settings">{{.Name}}</a> <code>{{.Slug}}</code></li>{{end}}</ul>{{else}}<p>No archived cohorts.</p>{{end}}
 <section aria-labelledby="org-admins-heading">

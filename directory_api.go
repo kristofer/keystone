@@ -64,7 +64,7 @@ type dirChangeJSON struct {
 // changeTypes maps audit actions to change-feed types. Other audit events
 // (sign-ins, app changes, emails) are not part of the directory.
 var changeTypes = map[string]string{
-	"user_created": "person", "user_invited": "person", "user_updated": "person",
+	"user_created": "person", "user_invited": "person", "user_signed_up": "person", "user_updated": "person",
 	"user_disabled": "person", "user_enabled": "person", "user_deleted": "person",
 	"user_email_verified": "person", "profile_updated": "person",
 	"github_connected": "person", "github_disconnected": "person",

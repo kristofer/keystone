@@ -143,7 +143,8 @@ func (s *Server) dashboard(w http.ResponseWriter, status int, u User, sess Sessi
 			}
 		}
 	}
-	p := newPage("My account", u, sess, map[string]any{"Memberships": ms, "Rosters": rosters, "Apps": available})
+	p := newPage("My account", u, sess, map[string]any{"Memberships": ms, "Rosters": rosters, "Apps": available,
+		"Continue": s.signupContinue(u)})
 	p.Error, p.Flash = errMsg, flash
 	s.render(w, status, "dashboard.html", p)
 }
