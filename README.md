@@ -38,6 +38,7 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
 | `KEYSTONE_SMTP_USER`, `KEYSTONE_SMTP_PASSWORD` | — | SMTP credentials |
 | `KEYSTONE_MAIL_FROM` | — | Sender address, e.g. `Keystone <noreply@example.com>` |
 | `KEYSTONE_GITHUB_CLIENT_ID`, `KEYSTONE_GITHUB_CLIENT_SECRET` | — | GitHub OAuth app credentials for profile connection |
+| `KEYSTONE_FAKE_GH`, `KEYSTONE_FAKE_GH_PATTERN` | off | Test GitHub identities for mock people (see [Test GitHub identities](#test-github-identities)) |
 | `KEYSTONE_SEED_FILE` | — | Development only: JSON of orgs, people and apps loaded into an empty database (see `dev/seed.json`) |
 | `KEYSTONE_SEED_ALLOW_REMOTE` | — | Set to `1` to allow seeding with a non-loopback issuer |
 
@@ -153,6 +154,30 @@ a one-time "Continue to <app>" link to that app's home URL. The page always
 answers "Check your email", whether or not the address already has an account;
 an invited address gets a fresh invite and an existing account is left alone.
 Sign-up is limited to 10 attempts per IP address and 3 per email per hour.
+
+### Test GitHub identities
+
+Apps are only available to people with a connected GitHub account, which makes
+mock cohorts of fake students impractical. For testing, a deployment can turn on
+a namespace of test identities:
+
+```sh
+KEYSTONE_FAKE_GH=on
+KEYSTONE_FAKE_GH_PATTERN=twaifake   # a prefix: twaifake1, twaifake2, …
+```
+
+- A test identity is the prefix plus a number without a leading zero, stored
+  with GitHub ID `-<number>`. Real GitHub IDs are positive, so they never collide.
+  While the flag is on, a test identity counts as a connected GitHub account.
+- Test people sign in with a password; "Sign in with GitHub" never matches them.
+  Use clearly fake addresses (for example `@example.com`) and set initial
+  passwords, since invite emails to fake addresses can't be delivered.
+- While the flag is on, a real GitHub account whose login is in the namespace
+  can't be connected. Pick a prefix nobody would choose by accident.
+- Turning the flag off is a kill switch: test identities count as not
+  connected again (people see "Connect your GitHub account…"); nothing is deleted.
+- Startup fails on an invalid setting and logs a warning while the flag is on.
+  Leave it off in production except while testing.
 
 ## App contract (v1)
 

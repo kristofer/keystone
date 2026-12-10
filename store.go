@@ -118,8 +118,9 @@ CREATE TABLE IF NOT EXISTS signing_keys (
 
 // Store is the SQLite-backed persistence layer.
 type Store struct {
-	db  *sql.DB
-	now func() time.Time
+	db         *sql.DB
+	now        func() time.Time
+	testGitHub testGitHub // test GitHub identities (off unless KEYSTONE_FAKE_GH=on)
 }
 
 // OpenStore opens (creating if needed) the SQLite database at path.

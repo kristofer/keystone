@@ -55,7 +55,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request, u U
 		}
 		return
 	}
-	if u.GitHub == "" || u.GitHubID == nil {
+	if !s.store.testGitHub.connected(u.GitHub, u.GitHubID) {
 		next = "/profile?next=" + url.QueryEscape(next)
 	}
 	if isHTMX(r) {
@@ -207,6 +207,8 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, ErrConflict) {
 			s.profilePage(w, http.StatusUnprocessableEntity, u, sess, next, "This GitHub account is already connected to another person.")
+		} else if errors.Is(err, ErrTestGitHubLogin) {
+			s.profilePage(w, http.StatusUnprocessableEntity, u, sess, next, testGitHubLoginMessage)
 		} else {
 			log.Printf("save GitHub connection: %v", err)
 			s.profilePage(w, http.StatusUnprocessableEntity, u, sess, next, "Could not save your GitHub connection. Please try again.")
@@ -273,6 +275,9 @@ func validGitHubLogin(login string) bool {
 }
 
 func (s *Store) connectGitHub(userID int64, session string, epoch int64, login string, id int64) error {
+	if _, reserved := s.testGitHub.number(login); reserved {
+		return ErrTestGitHubLogin
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

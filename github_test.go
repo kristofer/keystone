@@ -26,14 +26,14 @@ func TestGitHubProfileRequired(t *testing.T) {
 	if _, err := store.db.Exec(`INSERT INTO clients (id, name, redirect_uris, created_at) VALUES ('app', 'App', '["https://example.com/cb"]', 1)`); err != nil {
 		t.Fatal(err)
 	}
-	allowed, reason, err := checkAppAccess(store.db, user.ID, "app")
+	allowed, reason, err := store.checkAppAccess(store.db, user.ID, "app")
 	if err != nil || allowed || !strings.Contains(reason, "GitHub") {
 		t.Fatalf("incomplete profile access = %v, %q, %v", allowed, reason, err)
 	}
 	if _, err := store.db.Exec(`UPDATE clients SET disabled_at = 1 WHERE id = 'app'`); err != nil {
 		t.Fatal(err)
 	}
-	allowed, reason, err = checkAppAccess(store.db, user.ID, "app")
+	allowed, reason, err = store.checkAppAccess(store.db, user.ID, "app")
 	if err != nil || allowed || !strings.Contains(reason, "disabled") {
 		t.Fatalf("disabled app with incomplete profile = %v, %q, %v", allowed, reason, err)
 	}

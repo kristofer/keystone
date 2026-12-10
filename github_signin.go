@@ -160,6 +160,9 @@ func (s *Server) finishGitHubSignIn(w http.ResponseWriter, r *http.Request, st g
 		}
 		u, err := s.store.acceptInviteWithGitHub(st.InviteHash, login, githubID)
 		switch {
+		case errors.Is(err, ErrTestGitHubLogin):
+			s.renderInvitePage(w, http.StatusUnprocessableEntity, testGitHubLoginMessage+" Open the invitation link again to try again or set a password.")
+			return
 		case errors.Is(err, ErrConflict):
 			s.renderInvitePage(w, http.StatusUnprocessableEntity,
 				"This GitHub account is already connected to another person. Open the invitation link again to use a different GitHub account or set a password.")
@@ -253,6 +256,9 @@ func (s *Store) createGitHubLoginSession(userID, githubID int64, ttl time.Durati
 // address. A GitHub account already connected to someone else is a conflict,
 // and the invite stays usable.
 func (s *Store) acceptInviteWithGitHub(inviteHash, login string, githubID int64) (User, error) {
+	if _, reserved := s.testGitHub.number(login); reserved {
+		return User{}, ErrTestGitHubLogin
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return User{}, err

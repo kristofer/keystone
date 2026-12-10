@@ -133,7 +133,7 @@ func (s *Server) dashboard(w http.ResponseWriter, status int, u User, sess Sessi
 		status, errMsg = userMessage(err)
 	} else {
 		for _, app := range apps {
-			allowed, _, err := checkAppAccess(s.store.db, u.ID, app.ID)
+			allowed, _, err := s.store.checkAppAccess(s.store.db, u.ID, app.ID)
 			if err != nil {
 				status, errMsg = userMessage(err)
 				break

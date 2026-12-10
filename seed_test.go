@@ -76,7 +76,7 @@ func TestSeedEmptyDatabase(t *testing.T) {
 		t.Fatalf("seeded app secret: %d %v", code, body)
 	}
 	sam, _ := store.UserByEmail("sam@example.com")
-	if ok, reason, _ := checkAppAccess(store.db, sam.ID, "horizon-dev"); !ok {
+	if ok, reason, _ := store.checkAppAccess(store.db, sam.ID, "horizon-dev"); !ok {
 		t.Fatalf("cohort grant not seeded: %s", reason)
 	}
 	billboard, err := store.appByID("billboard-dev")

@@ -44,6 +44,13 @@ func main() {
 		log.Fatalf("open database: %v", err)
 	}
 	defer store.Close()
+	if store.testGitHub, err = testGitHubFromEnv(os.Getenv); err != nil {
+		log.Fatal(err)
+	}
+	if store.testGitHub.enabled() {
+		log.Printf("WARNING: test GitHub identities are on: logins %s1, %s2, … count as connected GitHub accounts (KEYSTONE_FAKE_GH)",
+			store.testGitHub.prefix, store.testGitHub.prefix)
+	}
 
 	if path := os.Getenv("KEYSTONE_SEED_FILE"); path != "" {
 		seeded, err := seedFromFile(store, path, *issuer)
