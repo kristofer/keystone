@@ -49,7 +49,8 @@ func TestPeopleListSearchFiltersAndRendering(t *testing.T) {
 		{"email search", "q=ADA%40example.com", 1},
 		{"organization filter", "org=" + strconv.FormatInt(org.ID, 10), 2},
 		{"cohort filter", "cohort=" + strconv.FormatInt(cohort.ID, 10), 1},
-		{"app access filter", "app=" + app.ID + "&app_access=has", 1},
+		// Ada by her grant, and the super admin, who needs no grant or GitHub.
+		{"app access filter", "app=" + app.ID + "&app_access=has", 2},
 		{"invalid values are ignored", "status=unexpected&sort=invalid&direction=invalid", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

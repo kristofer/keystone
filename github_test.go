@@ -22,8 +22,11 @@ func mustConnectTestGitHub(t *testing.T, store *Store, users ...User) {
 
 func TestGitHubProfileRequired(t *testing.T) {
 	srv, store, _ := newTestServer(t)
-	user := mustUser(t, store, "profile@example.com", true)
+	user := mustUser(t, store, "profile@example.com", false)
 	if _, err := store.db.Exec(`INSERT INTO clients (id, name, redirect_uris, created_at) VALUES ('app', 'App', '["https://example.com/cb"]', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES ('app', 'user', ?)`, user.ID); err != nil {
 		t.Fatal(err)
 	}
 	allowed, reason, err := store.checkAppAccess(store.db, user.ID, "app")
@@ -58,9 +61,12 @@ func TestGitHubProfileRequired(t *testing.T) {
 
 func TestGitHubEnforcedForAuthorizationAndTokens(t *testing.T) {
 	srv, store, _ := newTestServer(t)
-	user := mustUser(t, store, "person@example.com", true)
+	user := mustUser(t, store, "person@example.com", false)
 	client, _, err := store.CreateClient("App", testRedirect, false)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO app_grants (client_id, subject_type, subject_id) VALUES (?, 'user', ?)`, client.ID, user.ID); err != nil {
 		t.Fatal(err)
 	}
 	inspector, secret, err := store.CreateClient("Inspector", testRedirect, true)
@@ -102,6 +108,33 @@ func TestGitHubEnforcedForAuthorizationAndTokens(t *testing.T) {
 	w = do(t, srv, request{method: "GET", path: "/userinfo", header: authHeader(access)})
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("userinfo after disconnect: %d %s", w.Code, w.Body)
+	}
+}
+
+// Super admins run Keystone and its apps; they enter apps without
+// connecting GitHub, which exists for students' work.
+func TestSuperAdminEntersAppsWithoutGitHub(t *testing.T) {
+	srv, store, _ := newTestServer(t)
+	admin := mustUser(t, store, "root@example.com", true)
+	client, _, err := store.CreateClient("App", testRedirect, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, reason, err := store.checkAppAccess(store.db, admin.ID, client.ID)
+	if err != nil || !allowed || !strings.Contains(reason, "Super admin") {
+		t.Fatalf("super admin without GitHub = %v, %q, %v", allowed, reason, err)
+	}
+	cookie, _ := login(t, srv, store, admin.Email)
+	w := do(t, srv, request{method: "GET", path: authorizeQuery(client.ID, nil), cookie: cookie})
+	if q := redirectParams(t, w, w.Code, http.StatusFound); q.Get("code") == "" {
+		t.Fatalf("authorization for super admin without GitHub = %v", q)
+	}
+	// The app being disabled still applies to them.
+	if _, err := store.db.Exec(`UPDATE clients SET disabled_at = 1 WHERE id = ?`, client.ID); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, reason, _ := store.checkAppAccess(store.db, admin.ID, client.ID); allowed || !strings.Contains(reason, "disabled") {
+		t.Fatalf("disabled app for super admin = %v, %q", allowed, reason)
 	}
 }
 
