@@ -27,8 +27,8 @@
   ],
   "apps": [
     {"id": "horizon-dev", "name": "Horizon (dev)", "secret": "horizon-dev-secret-change-me",
-     "home_url": "http://localhost:8080/", "description": "Courses, boards and progress",
-     "redirect_uris": ["http://localhost:8080/auth/callback"], "post_logout_uris": ["http://localhost:8080/"],
+     "home_url": "http://localhost:9209/", "description": "Courses, boards and progress",
+     "redirect_uris": ["http://localhost:9209/auth/keystone/callback"], "post_logout_uris": ["http://localhost:9209/"],
      "api_scopes": ["directory.read"],
      "grants": [{"cohort": "zcw/java-2026"}, {"cohort": "zcw/agentic-2027"}, {"cohort": "public-learners/everyone"}]},
     {"id": "scaena-dev", "name": "Scaena (dev)", "secret": "scaena-dev-secret-change-me",

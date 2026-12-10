@@ -63,6 +63,9 @@ can sign in against a real local Keystone:
 KEYSTONE_SEED_FILE=dev/seed.json ./keystone -addr :9210 -db dev.db -issuer http://localhost:9210
 ```
 
+`horizon-dev` matches Horizon's development defaults (`http://localhost:9209`,
+callback `/auth/keystone/callback`); see Horizon's `docs/keystone-dev.md`.
+
 The file is ignored, with a log line, once the database has any people, orgs
 or apps. Keystone refuses to start with a seed file and a non-loopback issuer
 unless `KEYSTONE_SEED_ALLOW_REMOTE=1`, so dev secrets don't reach production.
