@@ -11,6 +11,9 @@ type appItem struct {
 	CSRF string
 }
 
+// APIScopeCatalog lists the API scopes a super admin can grant, for templates.
+func (appItem) APIScopeCatalog() []apiScope { return apiScopes }
+
 type appSecretNotice struct {
 	App          App
 	Secret       string
@@ -136,6 +139,27 @@ func (s *Server) handleRotateAppSecret(w http.ResponseWriter, r *http.Request, u
 func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request, u User, sess Session) {
 	app, err := s.store.updateApp(u.ID, r.PathValue("id"), r.PostFormValue("name"), r.PostFormValue("redirect_uris"),
 		r.PostFormValue("home_url"), r.PostFormValue("description"), r.PostFormValue("disabled") == "on")
+	s.formResult(w, r, err, func(status int, msg string) { s.showApps(w, status, u, sess, msg, nil) },
+		"clients.html", "client-item", appItem{App: app, CSRF: sess.CSRF}, "/admin/clients")
+}
+
+// handleSetAppAPIScopes replaces the API scopes a confidential app may request
+// with client_credentials (POST /admin/clients/{id}/scopes, one "scope" field
+// per checked box).
+func (s *Server) handleSetAppAPIScopes(w http.ResponseWriter, r *http.Request, u User, sess Session) {
+	id := r.PathValue("id")
+	err := r.ParseForm()
+	if err == nil {
+		err = s.store.setAppAPIScopes(u.ID, id, r.PostForm["scope"])
+	}
+	var app App
+	if err == nil {
+		app, err = s.store.appByID(id)
+	}
+	if errors.Is(err, ErrNotFound) {
+		s.renderError(w, r, http.StatusNotFound, "App not found.")
+		return
+	}
 	s.formResult(w, r, err, func(status int, msg string) { s.showApps(w, status, u, sess, msg, nil) },
 		"clients.html", "client-item", appItem{App: app, CSRF: sess.CSRF}, "/admin/clients")
 }

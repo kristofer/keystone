@@ -41,6 +41,17 @@
       <button type="submit">Rotate secret</button>
     </form>
   </details>
+  <details>
+    <summary>API access{{with .App.APIScopes}} · {{len .}} scope{{if gt (len .) 1}}s{{end}}{{end}}</summary>
+    <p>Scopes this app may request for service tokens (<code>client_credentials</code>). Removing a scope revokes the app's current service tokens.</p>
+    <form method="post" action="/admin/clients/{{.App.ID}}/scopes" hx-post="/admin/clients/{{.App.ID}}/scopes" hx-target="#app-{{.App.ID}}" hx-swap="outerHTML" class="card">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{range .APIScopeCatalog}}
+      <label class="check"><input type="checkbox" name="scope" value="{{.Name}}" {{if $.App.HasAPIScope .Name}}checked{{end}}> <span><code>{{.Name}}</code> · {{.Description}}</span></label>
+      {{end}}
+      <button type="submit">Save API access</button>
+    </form>
+  </details>
   {{end}}
   <details><summary>Edit app</summary>
     <form method="post" action="/admin/clients/{{.App.ID}}" hx-post="/admin/clients/{{.App.ID}}" hx-target="#app-{{.App.ID}}" hx-swap="outerHTML" class="card">

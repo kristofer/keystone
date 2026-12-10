@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -13,7 +14,11 @@ type App struct {
 	HomeURL     string
 	Description string
 	Disabled    bool
+	APIScopes   []string // API scopes the app may request with client_credentials
 }
+
+// HasAPIScope reports whether the app may request the named API scope.
+func (a App) HasAPIScope(name string) bool { return slices.Contains(a.APIScopes, name) }
 
 func (a App) RedirectText() string { return strings.Join(a.RedirectURIs, "\n") }
 
@@ -55,7 +60,12 @@ func scanApp(row interface{ Scan(...any) error }) (App, error) {
 const appColumns = `id, name, secret_hash, redirect_uris, home_url, description, disabled_at`
 
 func (s *Store) appByID(id string) (App, error) {
-	return scanApp(s.db.QueryRow(`SELECT `+appColumns+` FROM clients WHERE id = ?`, id))
+	app, err := scanApp(s.db.QueryRow(`SELECT `+appColumns+` FROM clients WHERE id = ?`, id))
+	if err != nil {
+		return App{}, err
+	}
+	app.APIScopes, err = s.appAPIScopes(id)
+	return app, err
 }
 
 func (s *Store) listApps() ([]App, error) {
@@ -72,7 +82,16 @@ func (s *Store) listApps() ([]App, error) {
 		}
 		apps = append(apps, app)
 	}
-	return apps, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range apps {
+		if apps[i].APIScopes, err = s.appAPIScopes(apps[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return apps, nil
 }
 
 func (s *Store) createApp(actor int64, name, redirects, homeURL, description string, confidential bool) (App, string, error) {
@@ -193,6 +212,9 @@ func (s *Store) updateApp(actor int64, id, name, redirects, homeURL, description
 	}
 	app, err := scanApp(tx.QueryRow(`SELECT `+appColumns+` FROM clients WHERE id = ?`, id))
 	if err != nil {
+		return App{}, err
+	}
+	if app.APIScopes, err = clientAPIScopes(tx, id); err != nil {
 		return App{}, err
 	}
 	if err = tx.Commit(); err != nil {
