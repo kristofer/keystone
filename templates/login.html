@@ -5,5 +5,12 @@
   <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
   <button type="submit" class="ta-btn">Sign in</button>
 </form>
+{{if .Data.GitHub}}
+<form method="post" action="/login/github" class="card">
+  <input type="hidden" name="next" value="{{.Data.Next}}">
+  <p>Connected your GitHub account already? Sign in with it instead of a password.</p>
+  <button type="submit">Sign in with GitHub</button>
+</form>
+{{end}}
 <p><a href="/forgot-password">Forgot password?</a></p>
 {{end}}

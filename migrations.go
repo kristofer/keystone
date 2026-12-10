@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 7
+const currentSchemaVersion = 9
 
 type migrationExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -211,6 +211,31 @@ var schemaMigrations = []struct {
 				}
 			}
 			return nil
+		},
+	},
+	{
+		// Pending "Sign in with GitHub" and "accept invite with GitHub"
+		// attempts, bound to the starting browser by a cookie (browser_hash).
+		version: 8,
+		apply: func(tx migrationExecutor) error {
+			_, err := tx.ExecContext(context.Background(), `CREATE TABLE github_login_states (
+				state_hash TEXT PRIMARY KEY,
+				browser_hash TEXT NOT NULL,
+				purpose TEXT NOT NULL CHECK (purpose IN ('login', 'invite')),
+				invite_hash TEXT NOT NULL DEFAULT '',
+				next TEXT NOT NULL DEFAULT '/',
+				expires_at INTEGER NOT NULL
+			)`)
+			return err
+		},
+	},
+	{
+		// Where an app may send people after Keystone signs them out
+		// (RP-initiated logout), newline-separated like redirect_uris.
+		version: 9,
+		apply: func(tx migrationExecutor) error {
+			_, err := tx.ExecContext(context.Background(), `ALTER TABLE clients ADD COLUMN post_logout_uris TEXT NOT NULL DEFAULT ''`)
+			return err
 		},
 	},
 }

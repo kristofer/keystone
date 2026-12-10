@@ -155,6 +155,24 @@ func (s *Server) handleGitHubConnect(w http.ResponseWriter, r *http.Request, u U
 
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	// Sign-in and invite attempts have their own states; anything else is a
+	// signed-in person connecting GitHub to their profile.
+	if state := r.URL.Query().Get("state"); state != "" && len(state) <= 256 {
+		st, found, ok, err := s.takeGitHubLoginState(r, state)
+		if err != nil {
+			log.Printf("GitHub sign-in state: %v", err)
+			s.renderError(w, r, http.StatusInternalServerError, "Could not finish GitHub sign-in.")
+			return
+		}
+		if found {
+			if !ok {
+				s.renderError(w, r, http.StatusBadRequest, "Invalid or expired GitHub sign-in. Please start again.")
+				return
+			}
+			s.finishGitHubSignIn(w, r, st)
+			return
+		}
+	}
 	u, sess, ok := s.currentSession(r)
 	if !ok || u.ForcePasswordChange {
 		s.renderError(w, r, http.StatusUnauthorized, "Your session has expired. Start the GitHub connection again.")

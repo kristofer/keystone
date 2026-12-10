@@ -138,7 +138,8 @@ func (s *Server) handleRotateAppSecret(w http.ResponseWriter, r *http.Request, u
 
 func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request, u User, sess Session) {
 	app, err := s.store.updateApp(u.ID, r.PathValue("id"), r.PostFormValue("name"), r.PostFormValue("redirect_uris"),
-		r.PostFormValue("home_url"), r.PostFormValue("description"), r.PostFormValue("disabled") == "on")
+		r.PostFormValue("home_url"), r.PostFormValue("description"), r.PostFormValue("disabled") == "on",
+		r.PostFormValue("post_logout_redirect_uris"))
 	s.formResult(w, r, err, func(status int, msg string) { s.showApps(w, status, u, sess, msg, nil) },
 		"clients.html", "client-item", appItem{App: app, CSRF: sess.CSRF}, "/admin/clients")
 }

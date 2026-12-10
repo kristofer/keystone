@@ -106,6 +106,18 @@ GitHub profile is requested; the access token is not stored. Each GitHub
 account may be connected to only one person. An administrator can disconnect
 an account, requiring the person to connect again before accessing an app.
 
+**Sign in with GitHub.** When GitHub is configured, the sign-in page offers
+"Sign in with GitHub" for people who have connected their GitHub account. The
+account is matched by GitHub's numeric user id, never by login name or email,
+and this never creates an account. An invite link also offers "Continue with
+GitHub": the person skips the password, their GitHub account is connected and
+their email is marked verified (the invite link proved it). Such accounts have
+no password: password sign-in fails with the usual message, and the dashboard
+points them to **Forgot password** to add one. Disconnecting GitHub from an
+account without a password leaves the person needing a reset link to get back
+in. Starts are limited to 30 per IP address per 15 minutes, and each attempt is
+bound to the starting browser by a short-lived cookie.
+
 ## OpenID Connect
 
 Discovery: `GET /.well-known/openid-configuration`
@@ -215,8 +227,28 @@ where the person is a lead instructor (an organization admin); their role
 there is `instructor`, and they count as an instructor of every cohort in it.
 
 Keystone serves first-party applications, so it does not show a consent
-screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated
-logout, dynamic client registration, and signing key rotation.
+screen. Not yet supported: consent, `prompt=login`/`max_age`, back-channel or
+front-channel logout, dynamic client registration, and signing key rotation.
+
+### Signing out (RP-initiated logout)
+
+Discovery advertises `end_session_endpoint` (`/end-session`). To sign someone
+out of Keystone as well as the app, clear the app's own session and send the
+browser to:
+
+```
+<issuer>/end-session?id_token_hint=<the ID token>&post_logout_redirect_uri=<registered URI>&state=<optional>
+```
+
+- `post_logout_redirect_uri` must exactly match one of the app's **Post-sign-out
+  URIs** (Apps → Edit app; https, or http on localhost). The app is identified
+  by `client_id` or the hint's audience; if both are given they must agree.
+  Anything else shows an error and does not redirect.
+- With a valid `id_token_hint` for the signed-in person (it may be expired),
+  Keystone ends the session at once, then redirects with `state` appended.
+  Without one, Keystone asks the person to confirm first, so other sites cannot
+  sign people out.
+- Signing out of Keystone does not revoke tokens the app already holds.
 
 ### Agent guide: integrating an application
 

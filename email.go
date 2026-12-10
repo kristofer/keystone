@@ -549,14 +549,17 @@ func logEmailError(err error) {
 
 func (s *Server) handleSetPasswordForm(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
+	data := map[string]string{"Token": token}
 	if _, err := s.store.peekEmailToken(token, "invite"); errors.Is(err, ErrNotFound) {
 		if _, resetErr := s.store.peekEmailToken(token, "reset"); errors.Is(resetErr, ErrNotFound) {
 			s.render(w, http.StatusGone, "set_password.html", pageData{Title: "Set password", Error: "This link is invalid, expired or already used.",
-				Data: map[string]string{"Token": token}})
+				Data: data})
 			return
 		}
+	} else if err == nil && s.githubConfigured() {
+		data["GitHub"] = "on" // invites may be accepted with GitHub instead of a password
 	}
-	s.render(w, http.StatusOK, "set_password.html", pageData{Title: "Set password", Data: map[string]string{"Token": token}})
+	s.render(w, http.StatusOK, "set_password.html", pageData{Title: "Set password", Data: data})
 }
 
 func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
