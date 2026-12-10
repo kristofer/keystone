@@ -88,7 +88,7 @@ func TestAccountInstructorRoster(t *testing.T) {
 	student := mustUser(t, store, "learner@example.com", false)
 	org, _ := store.CreateOrg("school", "School")
 	cohort, _ := store.CreateCohort(org.ID, "class", "Class")
-	if err := store.SetMember(cohort.ID, instructor.ID, RoleAdmin); err != nil {
+	if err := store.SetMember(cohort.ID, instructor.ID, RoleInstructor); err != nil {
 		t.Fatal(err)
 	}
 

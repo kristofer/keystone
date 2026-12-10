@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const currentSchemaVersion = 6
+const currentSchemaVersion = 7
 
 type migrationExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -176,6 +176,34 @@ var schemaMigrations = []struct {
 					PRIMARY KEY (client_id, scope)
 				)`,
 				`ALTER TABLE tokens ADD COLUMN audience TEXT NOT NULL DEFAULT ''`,
+			}
+			for _, statement := range statements {
+				if _, err := tx.ExecContext(context.Background(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
+	{
+		// Cohort roles become student, ta and instructor; "admin" is renamed
+		// "instructor". SQLite cannot alter a CHECK constraint, so the table
+		// is rebuilt. Nothing references cohort_members, so no foreign keys
+		// need deferring.
+		version: 7,
+		apply: func(tx migrationExecutor) error {
+			statements := []string{
+				`CREATE TABLE cohort_members_new (
+					cohort_id INTEGER NOT NULL REFERENCES cohorts(id) ON DELETE CASCADE,
+					user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+					role TEXT NOT NULL CHECK (role IN ('student', 'ta', 'instructor')),
+					PRIMARY KEY (cohort_id, user_id)
+				)`,
+				`INSERT INTO cohort_members_new (cohort_id, user_id, role)
+					SELECT cohort_id, user_id, CASE role WHEN 'admin' THEN 'instructor' ELSE role END FROM cohort_members`,
+				`DROP TABLE cohort_members`,
+				`ALTER TABLE cohort_members_new RENAME TO cohort_members`,
+				`CREATE INDEX cohort_members_user ON cohort_members(user_id)`,
 			}
 			for _, statement := range statements {
 				if _, err := tx.ExecContext(context.Background(), statement); err != nil {

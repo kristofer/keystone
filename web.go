@@ -107,7 +107,7 @@ func (s *Server) dashboard(w http.ResponseWriter, status int, u User, sess Sessi
 	var rosters []membersData
 	seen := map[int64]bool{}
 	for _, m := range ms {
-		if m.Role == RoleAdmin {
+		if cohortStaffRole(m.Role) {
 			roster, err := s.members(m.Cohort, sess)
 			if err != nil {
 				status, errMsg = userMessage(err)
@@ -335,6 +335,19 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, u User
 
 // ---- cohort rosters (super admins and instructors) ----
 
+// canVerifyCohortEmail reports whether u may mark this cohort's members'
+// email addresses verified: super admins, the cohort's instructors and its
+// org's admins. TAs view the roster but do not verify.
+func (s *Server) canVerifyCohortEmail(c Cohort, u User) bool {
+	if u.SuperAdmin {
+		return true
+	}
+	var ok bool
+	err := s.store.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM cohort_members WHERE cohort_id = ? AND user_id = ? AND role = 'instructor')
+		OR EXISTS(SELECT 1 FROM org_admins WHERE org_id = ? AND user_id = ?)`, c.ID, u.ID, c.OrgID, u.ID).Scan(&ok)
+	return err == nil && ok
+}
+
 // cohortForAdmin loads the cohort in the path and checks that u may view it.
 func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) (Cohort, bool) {
 	id, ok := pathID(r, "id")
@@ -355,7 +368,7 @@ func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) 
 			s.renderError(w, r, status, msg)
 			return Cohort{}, false
 		}
-		if role != RoleAdmin {
+		if !cohortStaffRole(role) {
 			var orgAdmin bool
 			err = s.store.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM org_admins WHERE org_id = ? AND user_id = ?)`, c.OrgID, u.ID).Scan(&orgAdmin)
 			if err != nil {
@@ -377,6 +390,7 @@ type membersData struct {
 	Members      []cohortRosterMember
 	CSRF         string
 	CanEdit      bool
+	CanVerify    bool // may mark members' email verified (not TAs)
 	Archived     bool
 	Accepted     int
 	NotConnected int
@@ -390,6 +404,7 @@ func (s *Server) members(c Cohort, sess Session) (membersData, error) {
 func (s *Server) showCohort(w http.ResponseWriter, status int, c Cohort, u User, sess Session, errMsg string) {
 	md, err := s.members(c, sess)
 	md.CanEdit = u.SuperAdmin
+	md.CanVerify = s.canVerifyCohortEmail(c, u)
 	if err != nil {
 		status, errMsg = userMessage(err)
 	}
@@ -410,6 +425,7 @@ func (s *Server) membersResult(w http.ResponseWriter, r *http.Request, c Cohort,
 	if err == nil && isHTMX(r) {
 		md, lerr := s.members(c, sess)
 		md.CanEdit = u.SuperAdmin
+		md.CanVerify = s.canVerifyCohortEmail(c, u)
 		if lerr == nil {
 			s.execute(w, http.StatusOK, "cohort.html", "members", md)
 			return

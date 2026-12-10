@@ -35,7 +35,7 @@ func newDirectoryFixture(t *testing.T) directoryFixture {
 	if err := store.SetMemberWithAudit(root.ID, cohort.ID, student.ID, "student", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetMemberWithAudit(root.ID, cohort.ID, ta.ID, "admin", ""); err != nil {
+	if err := store.SetMemberWithAudit(root.ID, cohort.ID, ta.ID, "ta", ""); err != nil {
 		t.Fatal(err)
 	}
 	horizon, secret, err := store.CreateClient("Horizon", testRedirect, true)
@@ -203,7 +203,7 @@ func TestDirectoryAPICohortsAndMembers(t *testing.T) {
 		!sam.EmailVerified || sam.Status != "active" {
 		t.Fatalf("student member = %+v", sam)
 	}
-	if bySub[strconv.FormatInt(f.ta.ID, 10)].Role != "admin" {
+	if bySub[strconv.FormatInt(f.ta.ID, 10)].Role != "ta" {
 		t.Fatalf("ta member = %+v", bySub[strconv.FormatInt(f.ta.ID, 10)])
 	}
 
@@ -229,7 +229,7 @@ func TestDirectoryAPIChangeFeed(t *testing.T) {
 	if err := f.store.SetMemberWithAudit(f.root.ID, f.cohort.ID, newcomer.ID, "student", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.SetMemberWithAudit(f.root.ID, f.cohort.ID, f.student.ID, "admin", ""); err != nil {
+	if err := f.store.SetMemberWithAudit(f.root.ID, f.cohort.ID, f.student.ID, "instructor", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.RemoveMemberWithAudit(f.root.ID, f.cohort.ID, f.ta.ID, ""); err != nil {

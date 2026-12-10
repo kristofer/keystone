@@ -71,12 +71,12 @@ func TestCohortRosterPhase5UX(t *testing.T) {
 	}
 
 	rolePath := path + "/members/" + strconv.FormatInt(student.ID, 10) + "/role"
-	form := url.Values{"csrf": {csrf}, "role": {RoleAdmin}}
+	form := url.Values{"csrf": {csrf}, "role": {RoleInstructor}}
 	w := do(t, srv, request{method: "POST", path: rolePath, cookie: cookie, form: form})
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("normal role update: %d %s", w.Code, w.Body)
 	}
-	if role, err := store.MemberRole(cohort.ID, student.ID); err != nil || role != RoleAdmin {
+	if role, err := store.MemberRole(cohort.ID, student.ID); err != nil || role != RoleInstructor {
 		t.Fatalf("normal role update persisted %q, %v", role, err)
 	}
 	form.Set("role", RoleStudent)
@@ -91,7 +91,7 @@ func TestCohortRosterPhase5UX(t *testing.T) {
 			t.Errorf("invalid role htmx=%v: %d %s", htmx, w.Code, w.Body)
 		}
 	}
-	form.Set("role", RoleAdmin)
+	form.Set("role", RoleInstructor)
 	form.Set("csrf", "bad-token")
 	w = do(t, srv, request{method: "POST", path: rolePath, cookie: cookie, form: form})
 	if w.Code != http.StatusForbidden {
@@ -102,13 +102,13 @@ func TestCohortRosterPhase5UX(t *testing.T) {
 	bulkPath := path + "/members/bulk"
 	bulkRole := url.Values{
 		"csrf": {csrf}, "member_id": {fmt.Sprint(student.ID)},
-		"action": {"role"}, "role": {RoleAdmin},
+		"action": {"role"}, "role": {RoleInstructor},
 	}
 	w = do(t, srv, request{method: "POST", path: bulkPath, cookie: cookie, htmx: true, form: bulkRole})
 	if w.Code != http.StatusOK {
 		t.Fatalf("bulk role update: %d %s", w.Code, w.Body)
 	}
-	if role, err := store.MemberRole(cohort.ID, student.ID); err != nil || role != RoleAdmin {
+	if role, err := store.MemberRole(cohort.ID, student.ID); err != nil || role != RoleInstructor {
 		t.Fatalf("bulk role update persisted %q, %v", role, err)
 	}
 	bulkInvite := url.Values{
@@ -174,7 +174,7 @@ func TestCohortRosterPhase5UX(t *testing.T) {
 	if _, err := store.db.Exec(`UPDATE cohorts SET archived_at = 1 WHERE id = ?`, cohort.ID); err != nil {
 		t.Fatal(err)
 	}
-	archiveMutation := url.Values{"csrf": {csrf}, "role": {RoleAdmin}}
+	archiveMutation := url.Values{"csrf": {csrf}, "role": {RoleInstructor}}
 	w = do(t, srv, request{method: "POST", path: rolePath, cookie: cookie, form: archiveMutation})
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("archived cohort role mutation: %d %s", w.Code, w.Body)
@@ -192,7 +192,7 @@ func TestCohortRosterPhase5ReadOnlyPermissions(t *testing.T) {
 	student := mustUser(t, store, "student@example.com", false)
 	org, _ := store.CreateOrg("school", "School")
 	cohort, _ := store.CreateCohort(org.ID, "class", "Class")
-	if err := store.SetMember(cohort.ID, instructor.ID, RoleAdmin); err != nil {
+	if err := store.SetMember(cohort.ID, instructor.ID, RoleInstructor); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetMember(cohort.ID, student.ID, RoleStudent); err != nil {
@@ -206,7 +206,7 @@ func TestCohortRosterPhase5ReadOnlyPermissions(t *testing.T) {
 	}
 	w := do(t, srv, request{
 		method: "POST", path: fmt.Sprintf("/cohorts/%d/members/%d/role", cohort.ID, student.ID),
-		cookie: cookie, form: url.Values{"csrf": {csrf}, "role": {RoleAdmin}},
+		cookie: cookie, form: url.Values{"csrf": {csrf}, "role": {RoleInstructor}},
 	})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("instructor role mutation: %d %s", w.Code, w.Body)

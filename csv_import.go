@@ -164,7 +164,7 @@ func parseCSVImport(raw string) ([]csvImportRow, error) {
 			if _, err := validName(row.Name); err != nil {
 				row.Problem = "Invalid name."
 			} else if validRole(row.Role) != nil {
-				row.Problem = "Invalid role; use student or admin."
+				row.Problem = "Invalid role; use student, ta or instructor."
 			}
 		}
 		rows = append(rows, row)

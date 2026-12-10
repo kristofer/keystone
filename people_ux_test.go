@@ -127,7 +127,7 @@ func TestPeopleDetailShowsEffectiveRolesAndAppReasons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(data.Cohorts) != 1 || data.Cohorts[0].Role != RoleAdmin || !data.Cohorts[0].Inherited {
+	if len(data.Cohorts) != 1 || data.Cohorts[0].Role != RoleInstructor || !data.Cohorts[0].Inherited {
 		t.Fatalf("effective cohort role not reflected: %+v", data.Cohorts)
 	}
 	if len(data.Apps) != 1 || !data.Apps[0].Allowed || !data.Apps[0].Direct ||
@@ -189,9 +189,9 @@ func TestPersonCohortAndAccountActions(t *testing.T) {
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != fmt.Sprintf("/admin/users/%d", person.ID) {
 		t.Fatalf("normal add-to-cohort: %d %v %s", w.Code, w.Header(), w.Body)
 	}
-	secondForm := url.Values{"csrf": {csrf}, "cohort_id": {strconv.FormatInt(second.ID, 10)}, "role": {RoleAdmin}}
+	secondForm := url.Values{"csrf": {csrf}, "cohort_id": {strconv.FormatInt(second.ID, 10)}, "role": {RoleInstructor}}
 	w = do(t, mux, request{method: http.MethodPost, path: fmt.Sprintf("/admin/users/%d/cohorts", person.ID), cookie: cookie, htmx: true, form: secondForm})
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Second course") || !strings.Contains(w.Body.String(), "admin") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Second course") || !strings.Contains(w.Body.String(), "instructor") {
 		t.Fatalf("HTMX add-to-cohort: %d %s", w.Code, w.Body)
 	}
 	for _, htmx := range []bool{false, true} {

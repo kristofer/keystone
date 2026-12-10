@@ -29,7 +29,7 @@ func (s *Store) OrgAdminClaims(userID int64) ([]OrgAdminClaim, error) {
 		if err := rows.Scan(&claim.Org, &claim.Name); err != nil {
 			return nil, err
 		}
-		claim.Role = RoleAdmin
+		claim.Role = RoleInstructor
 		claims = append(claims, claim)
 	}
 	return claims, rows.Err()

@@ -24,7 +24,7 @@ func TestOrgAdminManagementAndClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(claims) != 1 || claims[0].Org != org.Slug || claims[0].Name != org.Name || claims[0].Role != RoleAdmin {
+	if len(claims) != 1 || claims[0].Org != org.Slug || claims[0].Name != org.Name || claims[0].Role != RoleInstructor {
 		t.Fatalf("org claims: %+v", claims)
 	}
 	var auditCount int
