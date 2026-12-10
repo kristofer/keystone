@@ -21,7 +21,7 @@ func (s *Server) handleCohortList(w http.ResponseWriter, r *http.Request, u User
 	archived := r.URL.Query().Get("archived") == "1"
 	rows, err := s.store.db.Query(`SELECT c.id, c.name, o.name, c.archived_at IS NOT NULL,
 		(SELECT count(*) FROM cohort_members m WHERE m.cohort_id = c.id AND m.role = 'student'),
-		(SELECT count(*) FROM cohort_members m WHERE m.cohort_id = c.id AND m.role = 'admin'),
+		(SELECT count(*) FROM cohort_members m WHERE m.cohort_id = c.id AND m.role = 'instructor'),
 		(SELECT count(*) FROM cohort_members m JOIN users u ON u.id = m.user_id WHERE m.cohort_id = c.id AND u.status = 'invited'),
 		(SELECT count(*) FROM app_grants g WHERE g.subject_type = 'cohort' AND g.subject_id = c.id)
 		FROM cohorts c JOIN orgs o ON o.id = c.org_id

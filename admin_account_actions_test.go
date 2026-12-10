@@ -93,7 +93,7 @@ func TestAdminVerifyUserEmail(t *testing.T) {
 	for _, m := range []struct {
 		u    User
 		role string
-	}{{admin, RoleAdmin}, {student, RoleStudent}, {invite, RoleStudent}} {
+	}{{admin, RoleInstructor}, {student, RoleStudent}, {invite, RoleStudent}} {
 		if err := store.SetMember(cohort.ID, m.u.ID, m.role); err != nil {
 			t.Fatal(err)
 		}

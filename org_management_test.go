@@ -90,7 +90,7 @@ func TestCohortManagement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetMember(cohort.ID, admin.ID, RoleAdmin); err != nil {
+	if err := store.SetMember(cohort.ID, admin.ID, RoleInstructor); err != nil {
 		t.Fatal(err)
 	}
 	base := fmt.Sprintf("/admin/cohorts/%d/", cohort.ID)

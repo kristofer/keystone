@@ -3,7 +3,7 @@
 {{define "csv-import"}}
 <p><a href="/cohorts/{{.Cohort.ID}}">Back to {{.Cohort.Name}}</a></p>
 {{if eq .Stage "upload"}}
-<p>Upload or paste UTF-8 CSV with <code>email,name</code> and optional <code>role</code> (student or admin). Up to 100 rows and 128 KiB.</p>
+<p>Upload or paste UTF-8 CSV with <code>email,name</code> and optional <code>role</code> (student, ta or instructor). Up to 100 rows and 128 KiB.</p>
 <form method="post" action="/cohorts/{{.Cohort.ID}}/import/preview" enctype="multipart/form-data" hx-post="/cohorts/{{.Cohort.ID}}/import/preview" hx-encoding="multipart/form-data" hx-target="#csv-import" hx-swap="innerHTML">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label>CSV file <input type="file" name="file" accept=".csv,text/csv"></label>

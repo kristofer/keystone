@@ -123,6 +123,10 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /token", s.handleToken)
 	m.HandleFunc("/userinfo", s.handleUserinfo)
 	m.HandleFunc("POST /introspect", s.handleIntrospect)
+	// Directory API for apps holding a directory.read service token.
+	m.HandleFunc("GET /api/v1/cohorts", s.requireServiceToken(directoryAudience, directoryScope, s.handleDirectoryCohorts))
+	m.HandleFunc("GET /api/v1/cohorts/{org}/{cohort}/members", s.requireServiceToken(directoryAudience, directoryScope, s.handleDirectoryMembers))
+	m.HandleFunc("GET /api/v1/changes", s.requireServiceToken(directoryAudience, directoryScope, s.handleDirectoryChanges))
 
 	// Browser UI
 	m.HandleFunc("GET /login", s.handleLoginForm)

@@ -6,7 +6,7 @@
 </form>
 <p>{{len .Data.Cohorts}} cohorts</p>
 {{if .Data.Cohorts}}
-<div class="ta-table-wrap"><table class="ta-table ta-table--hover"><thead><tr><th>Organization</th><th>Cohort</th><th>Students</th><th>Admins</th><th>Invites pending</th><th>Apps granted</th><th>Status</th></tr></thead>
+<div class="ta-table-wrap"><table class="ta-table ta-table--hover"><thead><tr><th>Organization</th><th>Cohort</th><th>Students</th><th>Instructors</th><th>Invites pending</th><th>Apps granted</th><th>Status</th></tr></thead>
 <tbody>{{range .Data.Cohorts}}<tr><td>{{.Org}}</td><td><a href="/cohorts/{{.ID}}">{{.Name}}</a></td><td>{{.Students}}</td><td>{{.Admins}}</td><td>{{.Invited}}</td><td>{{.Apps}}</td><td>{{if .Archived}}Archived{{else}}Active{{end}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>No cohorts found. Create a cohort from an <a href="/admin/orgs">organization</a> or change the search filters.</p>{{end}}
 {{end}}

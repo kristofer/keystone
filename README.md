@@ -3,7 +3,7 @@
 A simple identity provider for applications.
 
 Keystone is an OAuth 2.0 authorization server with an OpenID Connect identity
-layer. Applications use it to authenticate users, cohort admins, super admins
+layer. Applications use it to authenticate users, instructors, super admins
 and services, and receive an ID token describing who the user is and which
 cohorts they belong to.
 
@@ -11,11 +11,13 @@ cohorts they belong to.
 
 - **Super admins** manage **organizations**, users and OAuth clients.
 - An **organization** contains many **cohorts** (course offerings).
-- A **cohort** has many members. Each member is a `student` or a cohort
-  `admin`. A user can belong to any number of cohorts.
-- **Cohort admins** can view their cohort's roster and verify members' email
-  addresses. Organization admins can do the same for their organization's
-  cohorts. Super admins manage memberships and create accounts.
+- A **cohort** has many members. Each member is a `student`, a `ta` or an
+  `instructor` (called `admin` before schema version 7, which renames it). A
+  user can belong to any number of cohorts.
+- **Instructors** can view their cohort's roster and verify members' email
+  addresses. **TAs** can view the roster only. Organization admins (lead
+  instructors) can do what instructors do for every cohort in their
+  organization. Super admins manage memberships and create accounts.
 
 ## Running
 
@@ -38,11 +40,11 @@ KEYSTONE_ADMIN_EMAIL=you@example.com KEYSTONE_ADMIN_PASSWORD='choose-a-long-pass
 | `KEYSTONE_GITHUB_CLIENT_ID`, `KEYSTONE_GITHUB_CLIENT_SECRET` | — | GitHub OAuth app credentials for profile connection |
 
 Sign in at `/login`, then use **Organizations**, **Users** and **Clients** to
-set things up. Cohort admins can view rosters from the dashboard; super admins
-manage their memberships. Super admins can set a password on a person's page;
+set things up. Instructors and TAs can view rosters from the dashboard; super
+admins manage their memberships. Super admins can set a password on a person's page;
 the person must change it at their next sign-in, and existing sessions and
 grants are revoked. Super admins can mark an email verified on that page;
-cohort and organization admins can do so for members on an active cohort's
+instructors and organization admins can do so for members on an active cohort's
 roster. Verify the address out of band first: this asserts `email_verified` to
 applications. Verification does not activate an invited or disabled account.
 
@@ -163,15 +165,54 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials \
   audit log.
 - API scopes are never released through user sign-in.
 
+#### Directory API
+
+Apps that need to know about people before they sign in (for example to
+assign work to a whole cohort) read the directory with a `directory.read`
+service token: `Authorization: Bearer <token>`. Responses are JSON. A missing
+or invalid token returns `401`; a token for another API, without the scope, or
+belonging to a user returns `403`.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/cohorts` | `{cohorts: [{key, org, cohort, name, archived}], cursor}` |
+| `GET /api/v1/cohorts/{org}/{cohort}/members` | `{cohort, members: [{sub, name, email, email_verified, github, status, super_admin, org_admin_of, role}], cursor}` |
+| `GET /api/v1/changes?after=<cursor>&limit=<1-500>` | `{changes: [...], next, has_more}` |
+
+`key` is `org/cohort`; `sub` matches the `sub` claim in tokens. To stay in
+sync, do a full read, keep the `cursor` it returned, then poll
+`/api/v1/changes?after=<cursor>` and store each response's `next`. Each change
+has `cursor`, `at`, `action`, `type` and the **current** state of what it
+touched, so changes can be applied idempotently:
+
+| `type` | Actions | Fields |
+| --- | --- | --- |
+| `person` | `user_created`, `user_invited`, `user_updated`, `user_disabled`, `user_enabled`, `user_deleted`, `user_email_verified`, `profile_updated`, `github_connected`, `github_disconnected`, `user_super_admin_added`, `user_super_admin_removed` | `sub`, `person` |
+| `membership` | `cohort_member_added`, `cohort_member_removed`, `cohort_member_role_changed` | `sub`, `cohort`, `member` (person plus `role`) |
+| `cohort` | `cohort_created`, `cohort_updated`, `cohort_archived`, `cohort_unarchived` | `cohort`, `cohort_state` |
+| `org_admin` | `org_admin_added`, `org_admin_removed` | `sub`, `org`, `person` (its `org_admin_of` is current) |
+
+When the subject no longer exists (a deleted person, a removed membership),
+the change has `"gone": true` and no state field. A deleted person's
+memberships end with them.
+
 Example `cohorts` claim:
 
 ```json
 "cohorts": [
   {"org": "example-org", "cohort": "java-2026", "name": "Java 2026", "role": "student"},
-  {"org": "example-org", "cohort": "go-2026", "name": "Go 2026", "role": "admin"}
+  {"org": "example-org", "cohort": "go-2026", "name": "Go 2026", "role": "ta"},
+  {"org": "example-org", "cohort": "py-2026", "name": "Python 2026", "role": "instructor"}
+],
+"orgs": [
+  {"org": "example-org", "name": "Example Org", "role": "instructor"}
 ],
 "super_admin": false
 ```
+
+Cohort `role` is `student`, `ta` or `instructor`. `orgs` lists organizations
+where the person is a lead instructor (an organization admin); their role
+there is `instructor`, and they count as an instructor of every cohort in it.
 
 Keystone serves first-party applications, so it does not show a consent
 screen. Not yet supported: consent, `prompt=login`/`max_age`, RP-initiated

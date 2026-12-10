@@ -72,7 +72,7 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 	c1, _ := store.CreateCohort(org.ID, "java-2026", "Java 2026")
 	c2, _ := store.CreateCohort(org.ID, "go-2026", "Go 2026")
 	store.SetMember(c1.ID, student.ID, RoleStudent)
-	store.SetMember(c2.ID, student.ID, RoleAdmin)
+	store.SetMember(c2.ID, student.ID, RoleInstructor)
 	if _, err := store.db.Exec(`INSERT INTO org_admins (org_id, user_id) VALUES (?, ?)`, org.ID, student.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 		t.Fatalf("cohorts claim = %v", cohorts)
 	}
 	first := cohorts[0].(map[string]any)
-	if first["org"] != "codehavn" || first["cohort"] != "go-2026" || first["role"] != "admin" || first["archived"] != true {
+	if first["org"] != "codehavn" || first["cohort"] != "go-2026" || first["role"] != "instructor" || first["archived"] != true {
 		t.Fatalf("cohort claim = %v", first)
 	}
 	if _, ok := cohorts[1].(map[string]any)["archived"]; ok {
@@ -137,7 +137,7 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 	}
 	orgs := claims["orgs"].([]any)
 	if len(orgs) != 1 || orgs[0].(map[string]any)["org"] != "codehavn" ||
-		orgs[0].(map[string]any)["name"] != "CodeHavn" || orgs[0].(map[string]any)["role"] != "admin" {
+		orgs[0].(map[string]any)["name"] != "CodeHavn" || orgs[0].(map[string]any)["role"] != "instructor" {
 		t.Fatalf("orgs claim = %v", orgs)
 	}
 
@@ -148,7 +148,7 @@ func TestAuthorizationCodeFlowWithPKCE(t *testing.T) {
 	}
 	if ui := decodeJSON(t, w); ui["sub"] != "1" || ui["email"] != "ada@example.com" || ui["super_admin"] != false ||
 		ui["github"] != "user1" || ui["cohorts"].([]any)[0].(map[string]any)["archived"] != true ||
-		len(ui["orgs"].([]any)) != 1 || ui["orgs"].([]any)[0].(map[string]any)["role"] != "admin" {
+		len(ui["orgs"].([]any)) != 1 || ui["orgs"].([]any)[0].(map[string]any)["role"] != "instructor" {
 		t.Fatalf("userinfo = %v", ui)
 	}
 	student, err = store.UserByID(student.ID)

@@ -115,14 +115,14 @@ func TestCSVImportStalePreviewDoesNotChangeRole(t *testing.T) {
 		t.Fatalf("preview: %d %s", w.Code, w.Body)
 	}
 	token := csvInputValue(t, w.Body.String(), "preview")
-	if err := store.SetMember(c.ID, person.ID, RoleAdmin); err != nil {
+	if err := store.SetMember(c.ID, person.ID, RoleInstructor); err != nil {
 		t.Fatal(err)
 	}
 	w = do(t, h, request{method: "POST", path: base + "/confirm", cookie: cookie, form: url.Values{"csrf": {csrf}, "preview": {token}}})
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("confirm: %d %s", w.Code, w.Body)
 	}
-	if role, err := store.MemberRole(c.ID, person.ID); err != nil || role != RoleAdmin {
+	if role, err := store.MemberRole(c.ID, person.ID); err != nil || role != RoleInstructor {
 		t.Fatalf("role %q: %v", role, err)
 	}
 }
@@ -150,13 +150,13 @@ func TestCSVImportFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetMember(cohort.ID, member.ID, RoleAdmin); err != nil {
+	if err := store.SetMember(cohort.ID, member.ID, RoleInstructor); err != nil {
 		t.Fatal(err)
 	}
 	cookie, csrf := login(t, s, store, admin.Email)
 	h := csvTestHandler(s)
 	base := fmt.Sprintf("/cohorts/%d/import", cohort.ID)
-	csv := "email,name,role\nnew@example.com,New,\nexisting@example.com,Existing,admin\nmember@example.com,Member,student\nbad,Bad,student\nNEW@example.com,Duplicate,student\n"
+	csv := "email,name,role\nnew@example.com,New,\nexisting@example.com,Existing,instructor\nmember@example.com,Member,student\nbad,Bad,student\nNEW@example.com,Duplicate,student\n"
 	for _, htmx := range []bool{false, true} {
 		w := do(t, h, request{method: "POST", path: base + "/preview", cookie: cookie, htmx: htmx, form: url.Values{"csrf": {csrf}, "csv": {csv}}})
 		if w.Code != 200 {
@@ -184,10 +184,10 @@ func TestCSVImportFlow(t *testing.T) {
 			if err != nil || newUser.Status != "invited" {
 				t.Fatalf("new user: %+v %v", newUser, err)
 			}
-			if role, _ := store.MemberRole(cohort.ID, existing.ID); role != RoleAdmin {
+			if role, _ := store.MemberRole(cohort.ID, existing.ID); role != RoleInstructor {
 				t.Fatalf("existing role %q", role)
 			}
-			if role, _ := store.MemberRole(cohort.ID, member.ID); role != RoleAdmin {
+			if role, _ := store.MemberRole(cohort.ID, member.ID); role != RoleInstructor {
 				t.Fatalf("existing membership changed: %q", role)
 			}
 			if err := store.deliverOutbox(newUserIDOutbox(t, store, newUser.ID), smtpConfig{}, testIssuer); err == nil {

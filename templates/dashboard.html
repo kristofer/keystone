@@ -9,7 +9,7 @@
 <ul>
   {{range .}}
   <li>{{.OrgName}} / {{.Name}} <span class="badge">{{.Role}}</span>
-    {{if or (eq .Role "admin") $.User.SuperAdmin}}<a href="/cohorts/{{.ID}}">View roster</a>{{end}}</li>
+    {{if or (eq .Role "instructor") (eq .Role "ta") $.User.SuperAdmin}}<a href="/cohorts/{{.ID}}">View roster</a>{{end}}</li>
   {{end}}
 </ul>
 {{else}}<p>You are not enrolled in any cohorts yet.</p>{{end}}

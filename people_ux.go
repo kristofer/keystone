@@ -92,9 +92,9 @@ func (s *Store) personOverview(userID int64, orgAdmins []Org) ([]personCohort, [
 	seenCohorts := make(map[int64]bool, len(memberships))
 	for _, membership := range memberships {
 		seenCohorts[membership.ID] = true
-		inherited := adminOrgIDs[membership.OrgID] && membership.Role != RoleAdmin
+		inherited := adminOrgIDs[membership.OrgID] && membership.Role != RoleInstructor
 		if adminOrgIDs[membership.OrgID] {
-			membership.Role = RoleAdmin
+			membership.Role = RoleInstructor
 		}
 		cohorts = append(cohorts, personCohort{Membership: membership, Inherited: inherited, Direct: true})
 	}
@@ -114,7 +114,7 @@ func (s *Store) personOverview(userID int64, orgAdmins []Org) ([]personCohort, [
 			if !seenCohorts[cohort.ID] {
 				seenCohorts[cohort.ID] = true
 				cohorts = append(cohorts, personCohort{
-					Membership: Membership{Cohort: cohort, Role: RoleAdmin, Archived: archived},
+					Membership: Membership{Cohort: cohort, Role: RoleInstructor, Archived: archived},
 					Inherited:  true,
 				})
 			}
@@ -329,7 +329,7 @@ func (s *Store) peoplePageData(r *http.Request) (peoplePageData, error) {
 		for _, membership := range memberships {
 			role := membership.Role
 			if isOrgAdmin(s.db, membership.OrgID, user.ID) {
-				role = RoleAdmin
+				role = RoleInstructor
 			}
 			name := membership.OrgName + " / " + membership.Name + " (" + role + ")"
 			if membership.Archived {
