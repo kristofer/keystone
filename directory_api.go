@@ -26,6 +26,7 @@ type dirPersonJSON struct {
 	Email         string   `json:"email"`
 	EmailVerified bool     `json:"email_verified"`
 	GitHub        string   `json:"github"`
+	GitHubTest    bool     `json:"github_test,omitempty"`
 	Status        string   `json:"status"`
 	SuperAdmin    bool     `json:"super_admin"`
 	OrgAdminOf    []string `json:"org_admin_of"`
@@ -144,12 +145,12 @@ func (s *Store) dirCohortByID(id int64) (*dirCohortJSON, error) {
 	return &c, err
 }
 
-const dirPersonCols = `u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.github, u.status, u.super_admin`
+const dirPersonCols = `u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.github, COALESCE(u.github_id, 0) < 0, u.status, u.super_admin`
 
 func scanDirPerson(row interface{ Scan(...any) error }, extra ...any) (dirPersonJSON, error) {
 	var p dirPersonJSON
 	var id int64
-	dest := append([]any{&id, &p.Name, &p.Email, &p.EmailVerified, &p.GitHub, &p.Status, &p.SuperAdmin}, extra...)
+	dest := append([]any{&id, &p.Name, &p.Email, &p.EmailVerified, &p.GitHub, &p.GitHubTest, &p.Status, &p.SuperAdmin}, extra...)
 	err := row.Scan(dest...)
 	p.Sub = strconv.FormatInt(id, 10)
 	p.OrgAdminOf = []string{}
