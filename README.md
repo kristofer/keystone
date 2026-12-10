@@ -250,8 +250,9 @@ belonging to a user returns `403`.
 | `GET /api/v1/cohorts/{org}/{cohort}/members` | `{cohort, members: [{sub, name, email, email_verified, github, status, super_admin, org_admin_of, role}], cursor}` |
 | `GET /api/v1/changes?after=<cursor>&limit=<1-500>` | `{changes: [...], next, has_more}` |
 
-`key` is `org/cohort`; `sub` matches the `sub` claim in tokens. To stay in
-sync, do a full read, keep the `cursor` it returned, then poll
+`key` is `org/cohort`; `sub` matches the `sub` claim in tokens. To link
+someone to a cohort's page in Keystone, use `/cohort/{org}/{cohort}`; it
+redirects to the roster for people allowed to see it. To stay in sync, do a full read, keep the `cursor` it returned, then poll
 `/api/v1/changes?after=<cursor>` and store each response's `next`. Each change
 has `cursor`, `at`, `action`, `type` and the **current** state of what it
 touched, so changes can be applied idempotently:

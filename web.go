@@ -356,12 +356,18 @@ func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) 
 		s.renderError(w, r, status, msg)
 		return Cohort{}, false
 	}
+	return c, s.mayViewRoster(w, r, u, c)
+}
+
+// mayViewRoster reports whether u may view c's roster (super admins, the
+// cohort's staff, and admins of its org), rendering the error when not.
+func (s *Server) mayViewRoster(w http.ResponseWriter, r *http.Request, u User, c Cohort) bool {
 	if !u.SuperAdmin {
 		role, err := s.store.MemberRole(c.ID, u.ID)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			status, msg := userMessage(err)
 			s.renderError(w, r, status, msg)
-			return Cohort{}, false
+			return false
 		}
 		if !cohortStaffRole(role) {
 			var orgAdmin bool
@@ -369,15 +375,30 @@ func (s *Server) cohortForAdmin(w http.ResponseWriter, r *http.Request, u User) 
 			if err != nil {
 				status, msg := userMessage(err)
 				s.renderError(w, r, status, msg)
-				return Cohort{}, false
+				return false
 			}
 			if !orgAdmin {
 				s.renderError(w, r, http.StatusForbidden, "Only instructors can view this roster.")
-				return Cohort{}, false
+				return false
 			}
 		}
 	}
-	return c, true
+	return true
+}
+
+// handleCohortByKey sends /cohort/{org}/{cohort} to the cohort's page, so
+// apps that know a cohort by its directory key can link to it.
+func (s *Server) handleCohortByKey(w http.ResponseWriter, r *http.Request, u User, _ Session) {
+	c, err := s.store.CohortByKey(r.PathValue("org"), r.PathValue("cohort"))
+	if err != nil {
+		status, msg := userMessage(err)
+		s.renderError(w, r, status, msg)
+		return
+	}
+	if !s.mayViewRoster(w, r, u, c) {
+		return
+	}
+	http.Redirect(w, r, "/cohorts/"+strconv.FormatInt(c.ID, 10), http.StatusSeeOther)
 }
 
 type membersData struct {
