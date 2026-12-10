@@ -317,6 +317,11 @@ func (s *Server) handleGitHubDisconnect(w http.ResponseWriter, r *http.Request, 
 	if err == nil {
 		defer tx.Rollback()
 		var res interface{ RowsAffected() (int64, error) }
+		action := "github_disconnected"
+		var testIdentity bool
+		if tx.QueryRow(`SELECT COALESCE(github_id, 0) < 0 FROM users WHERE id = ?`, id).Scan(&testIdentity) == nil && testIdentity {
+			action = "github_test_identity_removed"
+		}
 		res, err = tx.Exec(`UPDATE users SET github = '', github_id = NULL, github_epoch = github_epoch + 1 WHERE id = ?`, id)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
@@ -332,7 +337,7 @@ func (s *Server) handleGitHubDisconnect(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 		if err == nil {
-			err = recordAudit(tx, &u.ID, "github_disconnected", "user", strconv.FormatInt(id, 10))
+			err = recordAudit(tx, &u.ID, action, "user", strconv.FormatInt(id, 10))
 		}
 		if err == nil {
 			err = tx.Commit()

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -24,6 +25,9 @@ type testGitHub struct {
 }
 
 func (c testGitHub) enabled() bool { return c.prefix != "" }
+
+// Prefix is the configured prefix, or "" when test identities are off.
+func (c testGitHub) Prefix() string { return c.prefix }
 
 // testGitHubFromEnv reads KEYSTONE_FAKE_GH and KEYSTONE_FAKE_GH_PATTERN.
 func testGitHubFromEnv(getenv func(string) string) (testGitHub, error) {
@@ -79,4 +83,71 @@ func (c testGitHub) incompleteSQL(alias string) (string, []any) {
 	}
 	return cond + " OR (" + alias + ".github_id < 0 AND lower(" + alias + ".github) != lower(?) || CAST(-" + alias + ".github_id AS TEXT)))",
 		[]any{c.prefix}
+}
+
+// TestGitHub reports whether u holds a test identity (a negative GitHub ID),
+// whether or not test identities are currently enabled.
+func (u User) TestGitHub() bool { return u.GitHubID != nil && *u.GitHubID < 0 }
+
+// login returns the stored login for test identity n.
+func (c testGitHub) login(n int64) string { return c.prefix + strconv.FormatInt(n, 10) }
+
+// assignTestGitHub gives userID a test identity: raw names one (<prefix><n>),
+// or is empty for the next number after the highest in use. It returns the
+// login assigned.
+func (s *Store) assignTestGitHub(actorID, userID int64, raw string) (string, error) {
+	if !s.testGitHub.enabled() {
+		return "", invalid("Test GitHub identities are off (KEYSTONE_FAKE_GH).")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var github string
+	var githubID *int64
+	if err := tx.QueryRow(`SELECT github, github_id FROM users WHERE id = ?`, userID).Scan(&github, &githubID); err != nil {
+		return "", notFound(err)
+	}
+	if github != "" || githubID != nil {
+		return "", invalid("This person already has a GitHub account (%s). Remove it first.", github)
+	}
+	var n int64
+	if raw = strings.TrimSpace(raw); raw == "" {
+		if err := tx.QueryRow(`SELECT COALESCE(MAX(-github_id), 0) + 1 FROM users WHERE github_id < 0`).Scan(&n); err != nil {
+			return "", err
+		}
+	} else {
+		var ok bool
+		if n, ok = s.testGitHub.number(raw); !ok {
+			return "", invalid("Test identities look like %s1, %s2, … (no leading zero).", s.testGitHub.prefix, s.testGitHub.prefix)
+		}
+	}
+	login := s.testGitHub.login(n)
+	_, err = tx.Exec(`UPDATE users SET github = ?, github_id = ?, github_epoch = github_epoch + 1 WHERE id = ?`, login, -n, userID)
+	if isUnique(err) {
+		return "", invalid("%s is already in use.", login)
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, table := range []string{"tokens", "auth_codes"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE user_id = ?`, userID); err != nil {
+			return "", err
+		}
+	}
+	if err := recordAuditWithDetail(tx, &actorID, "github_test_identity_assigned", "user", strconv.FormatInt(userID, 10), login); err != nil {
+		return "", err
+	}
+	return login, tx.Commit()
+}
+
+func (s *Server) handleAssignTestGitHub(w http.ResponseWriter, r *http.Request, actor User, sess Session) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.renderError(w, r, http.StatusNotFound, "User not found.")
+		return
+	}
+	_, err := s.store.assignTestGitHub(actor.ID, id, r.PostFormValue("login"))
+	s.managedUserResult(w, r, actor, sess, id, err)
 }

@@ -106,7 +106,7 @@
 <tr>
   <td><a href="/admin/users/{{.User.ID}}">{{.User.Name}}</a>{{if .User.SuperAdmin}} <span class="badge">super admin</span>{{end}}</td>
   <td>{{.User.Email}}</td>
-  <td>{{if .User.GitHub}}<a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a>{{else}}—{{end}}</td>
+  <td>{{if .User.TestGitHub}}{{.User.GitHub}} <span class="badge">Test identity</span>{{else if .User.GitHub}}<a href="https://github.com/{{.User.GitHub}}">{{.User.GitHub}}</a>{{else}}—{{end}}</td>
   <td>{{if .Cohorts}}{{.Cohorts}}{{else}}—{{end}}</td>
   <td><span class="badge">{{.User.Status}}</span></td>
   <td>{{.LastLogin}}</td>
@@ -117,7 +117,7 @@
 <tr>
   <td><a href="/admin/users/{{.ID}}">{{.Name}}</a>{{if .SuperAdmin}} <span class="badge">super admin</span>{{end}}</td>
   <td>{{.Email}}</td>
-  <td>{{if .GitHub}}<a href="https://github.com/{{.GitHub}}">{{.GitHub}}</a>{{else}}—{{end}}</td>
+  <td>{{if .TestGitHub}}{{.GitHub}} <span class="badge">Test identity</span>{{else if .GitHub}}<a href="https://github.com/{{.GitHub}}">{{.GitHub}}</a>{{else}}—{{end}}</td>
   <td>—</td>
   <td><span class="badge">{{.Status}}</span></td>
   <td>Never</td>

@@ -66,7 +66,7 @@
         </form>
         {{end}}
         {{end}}</td>
-      <td>{{if and .GitHub .GitHubID}}<a href="https://github.com/{{.GitHub}}" rel="noopener">{{.GitHub}}</a>{{else}}—{{end}}</td>
+      <td>{{if .TestGitHub}}{{.GitHub}} <span class="badge">Test identity</span>{{else if and .GitHub .GitHubID}}<a href="https://github.com/{{.GitHub}}" rel="noopener">{{.GitHub}}</a>{{else}}—{{end}}</td>
       <td>
         {{if and $.CanEdit (not $.Archived)}}
         <form id="role-{{.ID}}" method="post" action="/cohorts/{{$cohortID}}/members/{{.ID}}/role" hx-post="/cohorts/{{$cohortID}}/members/{{.ID}}/role" hx-target="#members" class="inline">

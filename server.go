@@ -151,6 +151,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /github/connect", s.requireLogin(s.handleGitHubConnect))
 	m.HandleFunc("GET /github/callback", s.handleGitHubCallback)
 	m.HandleFunc("POST /admin/users/{id}/github/disconnect", s.requireSuperAdmin(s.handleGitHubDisconnect))
+	m.HandleFunc("POST /admin/users/{id}/github/test-identity", s.requireSuperAdmin(s.handleAssignTestGitHub))
 
 	m.HandleFunc("GET /admin/orgs", s.requireSuperAdmin(s.handleOrgs))
 	m.HandleFunc("POST /admin/orgs", s.requireSuperAdmin(s.handleCreateOrg))
